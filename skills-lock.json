@@ -1,0 +1,390 @@
+{
+  "skills": {
+    "60fps-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "b2c748bea2da263df64257cab6a5cb9104cc29fb54417f8f9b359f7d1c4024cc",
+      "skillPath": "skills/60fps-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "accessible-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "b00d0816c801fb1eba4907257ea9dbf3fdbf93b05f1d73ed4c9a0d22b0fd5f5d",
+      "skillPath": "skills/accessible-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "ad-creative-video": {
+      "commit": "b4375b43d573c0a93257bcfbcdd907ce7d83be1d",
+      "computedHash": "c14493806b88d4e08a3c569605c647f7b291028643b911d108c7656fdfbee21b",
+      "skillPath": "skills/ad-creative-video/SKILL.md",
+      "source": "iart-ai/ad-video-skills",
+      "sourceType": "github"
+    },
+    "after-effects": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "953beac256537280bdcbc082c80d838c2b861bac97168a42e2b821eb78d32567",
+      "skillPath": "skills/after-effects/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "animated-infographic": {
+      "commit": "49b0d47ab08621292daaf61ef4074f8532b5535f",
+      "computedHash": "d35cfaa30b1d81e4c9683e8c7eb8985b7f366c84e39f60f1d3e58f52494382c8",
+      "skillPath": "skills/animated-infographic/SKILL.md",
+      "source": "iart-ai/data-animation-skills",
+      "sourceType": "github"
+    },
+    "animation-principles": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "23b5620d07754d39c7749f1385f66e65a148cb26f1e3286050774ba45be331cf",
+      "skillPath": "skills/animation-principles/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "ascii-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "bd7abd4277202202b552dd051193b97348a69f71f93fa1dc9daadc39419d156a",
+      "skillPath": "skills/ascii-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "audiogram": {
+      "commit": "56115b5b31972e8cd63d9682ec90d7e06d991b86",
+      "computedHash": "a3b3d1ed708e14bea0cc88bb21a5dfbed47b5125a8610f14381ca69dcb9e6448",
+      "skillPath": "skills/audiogram/SKILL.md",
+      "source": "iart-ai/youtube-video-skills",
+      "sourceType": "github"
+    },
+    "beat-sync-editing": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "95879c7495282bb80eadfa27c93f465e0c706f086f118d9a86de5044b8435068",
+      "skillPath": "skills/beat-sync-editing/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "brand-motion-guidelines": {
+      "commit": "fbee875e94fd2c8cbc499b7d259a1d228220516a",
+      "computedHash": "a4f8c0a17dd35fe437092487d9ccd75aa96addaafb599d015e8bc1a1128643e0",
+      "skillPath": "skills/brand-motion-guidelines/SKILL.md",
+      "source": "iart-ai/freelance-motion-skills",
+      "sourceType": "github"
+    },
+    "caption-animation": {
+      "commit": "51e1a78c4b9dd268fd2415e83a6db6d1892807e5",
+      "computedHash": "49f3bf6e2e1f90fb9a7e9a9a9c9681717ff60fdcaab36ea548e36a34d6b4361e",
+      "skillPath": "skills/caption-animation/SKILL.md",
+      "source": "iart-ai/tiktok-video-skills",
+      "sourceType": "github"
+    },
+    "chart-animation": {
+      "commit": "49b0d47ab08621292daaf61ef4074f8532b5535f",
+      "computedHash": "696ec26db369f36093519342f1b40c38f4f2d1980385c73c22be8ba918ec8992",
+      "skillPath": "skills/chart-animation/SKILL.md",
+      "source": "iart-ai/data-animation-skills",
+      "sourceType": "github"
+    },
+    "client-revisions": {
+      "commit": "fbee875e94fd2c8cbc499b7d259a1d228220516a",
+      "computedHash": "917cfbc79dd857fcde5860f89452e215902de91ec088df084d6154489a0675e3",
+      "skillPath": "skills/client-revisions/SKILL.md",
+      "source": "iart-ai/freelance-motion-skills",
+      "sourceType": "github"
+    },
+    "color-motion": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "4d914d8c796bec95c0963c22861694659ed1c585558fe8ed4344bdbc03cfde21",
+      "skillPath": "skills/color-motion/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "countdown-video": {
+      "commit": "51e1a78c4b9dd268fd2415e83a6db6d1892807e5",
+      "computedHash": "f330fa52151bacc9084167d7bc8a5868ef25be7db759b7cc026bf314862d0278",
+      "skillPath": "skills/countdown-video/SKILL.md",
+      "source": "iart-ai/tiktok-video-skills",
+      "sourceType": "github"
+    },
+    "creative-brief": {
+      "commit": "fbee875e94fd2c8cbc499b7d259a1d228220516a",
+      "computedHash": "93b70c3904e9f19067269f998d2cc85f9158f38d9193e93e0ff3eac19d72c05c",
+      "skillPath": "skills/creative-brief/SKILL.md",
+      "source": "iart-ai/freelance-motion-skills",
+      "sourceType": "github"
+    },
+    "diagram-animation": {
+      "commit": "9daaea4699611882d85b250ac75a9ae28ffc399e",
+      "computedHash": "6ac1ff972500f62a52471580ca02047bb53f9b0ce4643bdd69fbfb4a5809250b",
+      "skillPath": "skills/diagram-animation/SKILL.md",
+      "source": "iart-ai/explainer-video-skills",
+      "sourceType": "github"
+    },
+    "explainer-video": {
+      "commit": "9daaea4699611882d85b250ac75a9ae28ffc399e",
+      "computedHash": "1ef9d6c8666f6cc416a89771c6d3fd6a44092c5deb74d89492f6cdef4ce43299",
+      "skillPath": "skills/explainer-video/SKILL.md",
+      "source": "iart-ai/explainer-video-skills",
+      "sourceType": "github"
+    },
+    "generative-illustration": {
+      "commit": "0663e9c405ebb3d9f06bdfbe212ab977a096ddd5",
+      "computedHash": "48382f7a6015a651c28ebbfd3520a3114407e4ead44c3688a074d5f2b079c9a6",
+      "skillPath": "skills/generative-illustration/SKILL.md",
+      "source": "iart-ai/generative-illustration-skills",
+      "sourceType": "github"
+    },
+    "glassmorphism": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "cfffd9c1296ce1c3801fbfa47e623d2ab577e23ebb8c48fb83fa262cd50cc2a7",
+      "skillPath": "skills/glassmorphism/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "gsap-web": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "f68f4364b482b270223eff5db3c453664633f45f580b048933dc273ae830b5bd",
+      "skillPath": "skills/gsap-web/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "isometric-animation": {
+      "commit": "9daaea4699611882d85b250ac75a9ae28ffc399e",
+      "computedHash": "b1c721bddf45508896e504e1812636aa6164daf60a050abdfae1fa018223f3f5",
+      "skillPath": "skills/isometric-animation/SKILL.md",
+      "source": "iart-ai/explainer-video-skills",
+      "sourceType": "github"
+    },
+    "javascript-animation": {
+      "commit": "096fc18e7db291ea4e00f124df5da370113156b6",
+      "computedHash": "c1fa5b33e26da174db6ab10b7a831fa13b96e5fd2aa8469bc72211633bef6b11",
+      "skillPath": "skills/javascript-animation/SKILL.md",
+      "source": "iart-ai/javascript-animation-skills",
+      "sourceType": "github"
+    },
+    "kinetic-typography": {
+      "commit": "d87bc83a5f143e6277738d6745b238aae408751d",
+      "computedHash": "700a13702481f1345e29c2c4a918f52826032774aa2036711d4c0ee0fa9a5f2e",
+      "skillPath": "skills/kinetic-typography/SKILL.md",
+      "source": "iart-ai/kinetic-typography-skills",
+      "sourceType": "github"
+    },
+    "launch-video": {
+      "commit": "b4375b43d573c0a93257bcfbcdd907ce7d83be1d",
+      "computedHash": "e0d8560d89d73d9e4b14c34a84a2c911b54233334340f3082f5a636ef71ca907",
+      "skillPath": "skills/launch-video/SKILL.md",
+      "source": "iart-ai/ad-video-skills",
+      "sourceType": "github"
+    },
+    "logo-animation": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "5b18221b1d6f302bd57e41c9509406cd338eb9d78827a44c69b05a77540e22da",
+      "skillPath": "skills/logo-animation/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "lottie-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "ccf7de4ceaf2d30fa982c44b0d9da633bfec039f479861aa03adee1e6dc769ec",
+      "skillPath": "skills/lottie-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "lower-thirds": {
+      "commit": "58d3623da95a2c97a4890a2d3f6d9d67e040b3d7",
+      "computedHash": "263be3117317f581ebbbae54f1bd4932a36588267270c3c73958f03f5d44f282",
+      "skillPath": "skills/lower-thirds/SKILL.md",
+      "source": "iart-ai/lower-thirds-skills",
+      "sourceType": "github"
+    },
+    "manim": {
+      "commit": "94205f2533c999da05ea5061ca1eb14ad7e89179",
+      "computedHash": "30d2e93af52986dc665965a475ca332695bf5f384e0cee3dc0e5c9d7d3a2f57a",
+      "skillPath": "skills/manim/SKILL.md",
+      "source": "iart-ai/manim-skills",
+      "sourceType": "github"
+    },
+    "map-animation": {
+      "commit": "b612231d0c3b084dca47cc244c6802728d68d4c1",
+      "computedHash": "f93312672edb215925ff9ac1bf9fda7d8caa3db20b2d789e4fb23b6d088cdcf6",
+      "skillPath": "skills/map-animation/SKILL.md",
+      "source": "iart-ai/map-animation-skills",
+      "sourceType": "github"
+    },
+    "micro-interaction": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "27d1607ac0ede93be80da54368d90ea518ea0f17e68b2598b39ef2cd67e67603",
+      "skillPath": "skills/micro-interaction/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "motion-art-direction": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "37edb81f8a7384ce2462d2a45578ff582a01bce0c2e171beb841477002d79d57",
+      "skillPath": "skills/motion-art-direction/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "motion-background": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "626dafd2ab81f1a59e950f15628cd3918882053d7b244f12d20155cba159e168",
+      "skillPath": "skills/motion-background/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "motion-pricing": {
+      "commit": "fbee875e94fd2c8cbc499b7d259a1d228220516a",
+      "computedHash": "3fc3187ea597673fc9e71a1719384832011690231a975867ef8acdd8fc4fb286",
+      "skillPath": "skills/motion-pricing/SKILL.md",
+      "source": "iart-ai/freelance-motion-skills",
+      "sourceType": "github"
+    },
+    "page-transition-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "60b8d2e30406bcdb258792608aab0c669fe68fab49e89df87dc17ecb361ab003",
+      "skillPath": "skills/page-transition-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "particle-system": {
+      "commit": "e4430a8537dbc7427941ba717a6af4b5e9ca8d32",
+      "computedHash": "2c305b0ad7bc492b32cee3a72cbf210365d256d14719089544f29830d02e93cf",
+      "skillPath": "skills/particle-system/SKILL.md",
+      "source": "iart-ai/webgl-animation-skills",
+      "sourceType": "github"
+    },
+    "photo-slideshow": {
+      "commit": "18bdc66e5bceb440dfeb48a933de5bce1bb33312",
+      "computedHash": "829d0c7fe067862a1aefec7a99e2f4a9e66cb8939dba1eb1f2d5ddae508f3e8c",
+      "skillPath": "skills/photo-slideshow/SKILL.md",
+      "source": "iart-ai/ecommerce-video-skills",
+      "sourceType": "github"
+    },
+    "presentation-video": {
+      "commit": "49b0d47ab08621292daaf61ef4074f8532b5535f",
+      "computedHash": "81193eb6496330d14a884fbfa28e46ee0f03cb79a4c29f1b384a05330f627837",
+      "skillPath": "skills/presentation-video/SKILL.md",
+      "source": "iart-ai/data-animation-skills",
+      "sourceType": "github"
+    },
+    "promo-video": {
+      "commit": "18bdc66e5bceb440dfeb48a933de5bce1bb33312",
+      "computedHash": "8a0de36db17bff92cf4aa4928fc1a665e6572dfd4217c339d905327bdcd9d47e",
+      "skillPath": "skills/promo-video/SKILL.md",
+      "source": "iart-ai/ecommerce-video-skills",
+      "sourceType": "github"
+    },
+    "remotion-video": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "c484412ffa80974d60f96d6c71a322dd29fecd8227ca2bc4907b3c7698b0c7b7",
+      "skillPath": "skills/remotion-video/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "repo-launch-video": {
+      "commit": "9daaea4699611882d85b250ac75a9ae28ffc399e",
+      "computedHash": "f854233a83814ffe19d0ea930ed9b0cccc50d3afd01e44b603fe4161bc976c8e",
+      "skillPath": "skills/repo-launch-video/SKILL.md",
+      "source": "iart-ai/explainer-video-skills",
+      "sourceType": "github"
+    },
+    "shader-glsl": {
+      "commit": "e4430a8537dbc7427941ba717a6af4b5e9ca8d32",
+      "computedHash": "13c6d214108493e085d6b8f8d9a02c1c35b6e03b0408fc39e403b8b7629281ca",
+      "skillPath": "skills/shader-glsl/SKILL.md",
+      "source": "iart-ai/webgl-animation-skills",
+      "sourceType": "github"
+    },
+    "short-form-video": {
+      "commit": "51e1a78c4b9dd268fd2415e83a6db6d1892807e5",
+      "computedHash": "1aa2448b3679932f56bccddfa53ef1249047f0591df133b18db796d731fef575",
+      "skillPath": "skills/short-form-video/SKILL.md",
+      "source": "iart-ai/tiktok-video-skills",
+      "sourceType": "github"
+    },
+    "shot-composition": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "8e0b44bfeabe90c03ed46279a30c9498fde6bbaa9d0c3d4d1346ed7697029534",
+      "skillPath": "skills/shot-composition/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "soundtrack": {
+      "commit": "096fc18e7db291ea4e00f124df5da370113156b6",
+      "computedHash": "e4e45a3dbd48f597ae348dbc5b1c21029d75dd9f0bf684055adb29a340717bb8",
+      "skillPath": "skills/soundtrack/SKILL.md",
+      "source": "iart-ai/javascript-animation-skills",
+      "sourceType": "github"
+    },
+    "svg-animation": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "9736fbea4d7625967c451269bdd3e73ed42ef055bdef165e1d4de6a9fc4d2f94",
+      "skillPath": "skills/svg-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "talking-head": {
+      "commit": "eac1f6b01467f6f95d8ab7602310ba0ff67ed91b",
+      "computedHash": "b35ffb631676d76a9ba5770da17de84c1557cb7cc55be59d15993b6538f0ecc2",
+      "skillPath": "skills/talking-head/SKILL.md",
+      "source": "iart-ai/talking-head-skills",
+      "sourceType": "github"
+    },
+    "talking-head-b-roll": {
+      "commit": "bcd56742a8a99edaa699a6f7bc5a45922a8ec567",
+      "computedHash": "6eba23c4ccaca57f373d97cbbfcfbef9ec12f5fb2c1e4511b7144855ea64f45e",
+      "skillPath": "skills/talking-head-b-roll/SKILL.md",
+      "source": "iart-ai/b-roll-skills",
+      "sourceType": "github"
+    },
+    "testimonial-video": {
+      "commit": "b4375b43d573c0a93257bcfbcdd907ce7d83be1d",
+      "computedHash": "537c294b091991c63b35f0fe6bce7d6b034357f21527601268a0096ef4e444ea",
+      "skillPath": "skills/testimonial-video/SKILL.md",
+      "source": "iart-ai/ad-video-skills",
+      "sourceType": "github"
+    },
+    "text-message-animation": {
+      "commit": "f19d6d8d0ed470e5e8a32764389f0784563fa319",
+      "computedHash": "1f6047cd1f8bbade766389b38d45c0c7454cd80b06a30347e7fc938d3b5fbd19",
+      "skillPath": "skills/text-message-animation/SKILL.md",
+      "source": "iart-ai/text-message-video-skills",
+      "sourceType": "github"
+    },
+    "threejs-animation": {
+      "commit": "e4430a8537dbc7427941ba717a6af4b5e9ca8d32",
+      "computedHash": "1ae6ef10e34897deec59f4f2f8e5feaf82251188cf03941ffce789f98b5864d6",
+      "skillPath": "skills/threejs-animation/SKILL.md",
+      "source": "iart-ai/webgl-animation-skills",
+      "sourceType": "github"
+    },
+    "video-delivery-specs": {
+      "commit": "fbee875e94fd2c8cbc499b7d259a1d228220516a",
+      "computedHash": "b50bae2accf1f5d4ed246b6383bd500d0ec4b4f361fbcb2783857c26f694bf4d",
+      "skillPath": "skills/video-delivery-specs/SKILL.md",
+      "source": "iart-ai/freelance-motion-skills",
+      "sourceType": "github"
+    },
+    "whiteboard-animation": {
+      "commit": "9daaea4699611882d85b250ac75a9ae28ffc399e",
+      "computedHash": "20ab614bfca04c23e66e5654e6334339a64a7b688e58a13cf8f28480ad05e224",
+      "skillPath": "skills/whiteboard-animation/SKILL.md",
+      "source": "iart-ai/explainer-video-skills",
+      "sourceType": "github"
+    },
+    "wrapped-video": {
+      "commit": "9daaea4699611882d85b250ac75a9ae28ffc399e",
+      "computedHash": "e4effb66ed007648adcc5bdea2a608f48dae1428245497639844ce2e8b8ee203",
+      "skillPath": "skills/wrapped-video/SKILL.md",
+      "source": "iart-ai/explainer-video-skills",
+      "sourceType": "github"
+    },
+    "youtube-intro-outro": {
+      "commit": "56115b5b31972e8cd63d9682ec90d7e06d991b86",
+      "computedHash": "064f418a683e330dbb469f6059c20bda1e63ebdcb3a0cebb6e136333041adc7c",
+      "skillPath": "skills/youtube-intro-outro/SKILL.md",
+      "source": "iart-ai/youtube-video-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

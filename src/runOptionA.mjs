@@ -1,0 +1,854 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  computeKeptIntervalsFromSilences,
+  cutAndConcatSpeech,
+  detectSilences,
+  downloadToFile,
+  extractSpeechWav,
+  probeVideo,
+  sha256File,
+  transcribeAudioGroq,
+} from "./ffmpegTools.mjs";
+import { searchStockBroll } from "./brollAndAudio.mjs";
+import { compileAndRenderRemotionScene } from "./remotionRenderer.mjs";
+import { invokeIartSkill, listInstalledIartSkills } from "./skillsTool.mjs";
+
+const RUNNER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WORK_DIR = path.join(RUNNER_ROOT, "work");
+
+const JOB_ID = process.env.JOB_ID || "";
+const SITE_URL = (process.env.KREOVAR_SITE_URL || "https://kreovar.online").replace(/\/+$/, "");
+const RUNNER_SECRET = process.env.OPTION_A_RUNNER_SECRET || "";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
+const PEXELS_API_KEY = process.env.PEXELS_API_KEY || "";
+const PIXABAY_API_KEY = process.env.PIXABAY_API_KEY || "";
+
+const GITHUB_RUN_ID = process.env.GITHUB_RUN_ID || "";
+const GITHUB_RUN_URL =
+  process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && GITHUB_RUN_ID
+    ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`
+    : null;
+
+function requireEnv() {
+  if (!JOB_ID) throw new Error("Missing JOB_ID env variable.");
+  if (!RUNNER_SECRET) throw new Error("Missing OPTION_A_RUNNER_SECRET env variable.");
+  if (!GEMINI_API_KEY) throw new Error("Missing GEMINI_API_KEY secret in runner.");
+}
+
+async function apiJson(endpoint, body, jobToken) {
+  const res = await fetch(`${SITE_URL}${endpoint}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-kreovar-runner-secret": RUNNER_SECRET,
+      ...(jobToken ? { "x-kreovar-job-token": jobToken } : {}),
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const text = await res.text();
+  let parsed = {};
+  try {
+    parsed = JSON.parse(text);
+  } catch {}
+  if (!res.ok) {
+    throw new Error(parsed.error || `API ${endpoint} returned ${res.status}: ${text.slice(0, 200)}`);
+  }
+  return parsed;
+}
+
+function makeStageList(activeId, completedIds = new Set()) {
+  const defs = [
+    ["dispatch", "Dispatching Option A runner", "GitHub Actions runner claimed job"],
+    ["analyze", "FFmpeg silence scan & Whisper transcript", "Extracting audio, silences, and word timings"],
+    ["skills", "Invoking iart-ai motion & B-roll skills", "Loading SKILL.md recipes and searching media"],
+    ["render", "Rendering Remotion scenes & FFmpeg cuts", "Compiling React Remotion animations & cutting dead air"],
+    ["arrange", "Arranging timeline components", "Uploading assets and hydrating Kreovar timeline"],
+  ];
+  return defs.map(([id, title, label]) => ({
+    id,
+    title,
+    label,
+    status: completedIds.has(id) ? "completed" : id === activeId ? "running" : "pending",
+  }));
+}
+
+async function uploadLocalAssetToKreovar({
+  jobToken,
+  filePath,
+  name,
+  mime,
+  role,
+  duration,
+  width,
+  height,
+}) {
+  const { hash, size, buffer } = sha256File(filePath);
+  const slot = await apiJson(
+    "/api/editor/option-a/upload-url",
+    { jobId: JOB_ID, hash, mime, name, size, duration, width, height },
+    jobToken
+  );
+
+  if (slot.asset?.id) {
+    return { assetId: slot.asset.id, role, name, mime, duration, width, height };
+  }
+  if (!slot.id || !slot.signedUrl) {
+    throw new Error(`Invalid upload slot for ${name}`);
+  }
+
+  const putRes = await fetch(slot.signedUrl, {
+    method: "PUT",
+    headers: { "Content-Type": mime },
+    body: buffer,
+    signal: AbortSignal.timeout(180_000),
+  });
+  if (!putRes.ok) {
+    const errText = await putRes.text().catch(() => "");
+    throw new Error(`Storage upload failed for ${name} (${putRes.status}): ${errText.slice(0, 120)}`);
+  }
+
+  return { assetId: slot.id, role, name, mime, duration, width, height };
+}
+
+function mapTimeAcrossKeepIntervals(origTime, keepIntervals) {
+  let acc = 0;
+  for (const seg of keepIntervals) {
+    if (origTime <= seg.start) return acc;
+    if (origTime <= seg.end) return acc + (origTime - seg.start);
+    acc += seg.end - seg.start;
+  }
+  return acc;
+}
+
+function buildCaptionSegmentsFromWords(words, keepIntervals, templateId = "study-clean-motion") {
+  if (!Array.isArray(words) || words.length === 0) return [];
+  const mappedWords = words
+    .map((w) => {
+      const mid = (w.start + w.end) / 2;
+      const inKeep = keepIntervals.some((k) => mid >= k.start - 0.05 && mid <= k.end + 0.05);
+      if (!inKeep) return null;
+      const s = mapTimeAcrossKeepIntervals(w.start, keepIntervals);
+      const e = Math.max(s + 0.08, mapTimeAcrossKeepIntervals(w.end, keepIntervals));
+      return { word: w.word, start: Math.round(s * 1000) / 1000, end: Math.round(e * 1000) / 1000 };
+    })
+    .filter(Boolean);
+
+  const chunks = [];
+  let bucket = [];
+  for (let i = 0; i < mappedWords.length; i++) {
+    const cur = mappedWords[i];
+    const prev = bucket[bucket.length - 1];
+    const gap = prev ? cur.start - prev.end : 0;
+    if (bucket.length >= 4 || (prev && gap > 0.45)) {
+      chunks.push(bucket);
+      bucket = [];
+    }
+    bucket.push(cur);
+  }
+  if (bucket.length) chunks.push(bucket);
+
+  return chunks.map((grp) => {
+    const startTime = grp[0].start;
+    const endTime = Math.max(startTime + 0.35, grp[grp.length - 1].end);
+    return {
+      text: grp.map((w) => w.word).join(" "),
+      startTime,
+      duration: Math.round((endTime - startTime) * 1000) / 1000,
+      templateId,
+      words: grp.map((w) => ({
+        word: w.word,
+        start: Math.max(0, Math.round((w.start - startTime) * 1000) / 1000),
+        end: Math.max(0.05, Math.round((w.end - startTime) * 1000) / 1000),
+      })),
+    };
+  });
+}
+
+async function callGeminiAgentTurn(contents, systemInstruction, functionDeclarations) {
+  const model = process.env.GEMINI_OPTION_A_MODEL || "gemini-2.5-flash";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+    GEMINI_API_KEY
+  )}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      tools: [{ functionDeclarations }],
+      generationConfig: {
+        temperature: 0.35,
+        maxOutputTokens: 8192,
+      },
+    }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(`Gemini error (${res.status}): ${JSON.stringify(data).slice(0, 260)}`);
+  }
+  const cand = data.candidates?.[0];
+  if (!cand?.content) {
+    throw new Error("Gemini returned an empty response.");
+  }
+  return cand.content;
+}
+
+async function runAgentLoop({
+  prompt,
+  aspectRatio,
+  videoMeta,
+  silences,
+  keepIntervals,
+  transcript,
+  inputPayload,
+  jobToken,
+  updateProgress,
+}) {
+  const skillsCatalog = listInstalledIartSkills();
+  const dimensionsByRatio = {
+    "9:16": [1080, 1920],
+    "16:9": [1920, 1080],
+    "1:1": [1080, 1080],
+    "4:5": [1080, 1350],
+    "4:3": [1440, 1080],
+  };
+  const [targetW, targetH] = dimensionsByRatio[aspectRatio] || [1080, 1920];
+  const postCutDuration = keepIntervals.reduce((acc, s) => acc + (s.end - s.start), 0);
+
+  const invokedSkills = new Set();
+  const renderedScenes = [];
+  const downloadedBroll = new Map();
+  let finalPlan = null;
+
+  const functionDeclarations = [
+    {
+      name: "invoke_skill",
+      description:
+        "Load the exact SKILL.md craft specifications for 1-4 installed iart-ai skills before designing Remotion scenes, typography, B-roll, or soundtracks.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          skillNames: {
+            type: "ARRAY",
+            items: { type: "STRING" },
+            description: "Exact skill IDs from installedSkillsCatalog",
+          },
+          includeReferences: {
+            type: "BOOLEAN",
+            description: "Also include deeper reference docs if true",
+          },
+        },
+        required: ["skillNames"],
+      },
+    },
+    {
+      name: "search_broll",
+      description:
+        "Search Pexels & Pixabay stock video libraries for relevant B-roll footage URLs.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          query: { type: "STRING", description: "Concrete visual search phrase (2-5 words)" },
+          orientation: {
+            type: "STRING",
+            description: "portrait or landscape",
+          },
+        },
+        required: ["query"],
+      },
+    },
+    {
+      name: "render_remotion_scene",
+      description:
+        "Write a custom React + Remotion TSX component (importing only 'react' and 'remotion') and render it headlessly with Remotion + Chromium to WebM (alpha transparent overlay) or MP4. Returns compile/render success or exact error so you can fix it.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          sceneId: { type: "STRING", description: "Short slug like 'hook-stat-card'" },
+          startTime: {
+            type: "NUMBER",
+            description: "Timeline seconds AFTER silence removal (0..postCutDuration)",
+          },
+          durationSeconds: { type: "NUMBER", description: "Duration in seconds (1.5..7.0)" },
+          transparentOverlay: {
+            type: "BOOLEAN",
+            description:
+              "true for floating lower-thirds / kinetic badges / cards over speaker; false for full-screen opaque explainer scenes",
+          },
+          tsxCode: {
+            type: "STRING",
+            description:
+              "Complete valid TSX module importing React + Remotion (useCurrentFrame, useVideoConfig, interpolate, spring, AbsoluteFill, Sequence) and exporting default React component `GeneratedScene`.",
+          },
+        },
+        required: ["sceneId", "startTime", "durationSeconds", "transparentOverlay", "tsxCode"],
+      },
+    },
+    {
+      name: "finalize_edit_plan",
+      description:
+        "Commit the final complete Kreovar timeline arrangement including silence cuts, B-roll clips, SFX, background music, caption style, and zoom punches.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          summary: { type: "STRING" },
+          cutSilences: { type: "BOOLEAN" },
+          captionTemplateId: { type: "STRING" },
+          brollPlacements: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                candidateId: { type: "STRING" },
+                url: { type: "STRING" },
+                startTime: { type: "NUMBER" },
+                duration: { type: "NUMBER" },
+              },
+              required: ["url", "startTime", "duration"],
+            },
+          },
+          sfxPlacements: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                soundId: { type: "STRING" },
+                startTime: { type: "NUMBER" },
+                volume: { type: "NUMBER" },
+              },
+              required: ["soundId", "startTime"],
+            },
+          },
+          musicPlacement: {
+            type: "OBJECT",
+            properties: {
+              musicId: { type: "STRING" },
+              volume: { type: "NUMBER" },
+              ducking: { type: "BOOLEAN" },
+            },
+            required: ["musicId"],
+          },
+          zoomCues: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                startTime: { type: "NUMBER" },
+                endTime: { type: "NUMBER" },
+                toScale: { type: "NUMBER" },
+              },
+              required: ["startTime", "endTime"],
+            },
+          },
+        },
+        required: ["summary", "cutSilences"],
+      },
+    },
+  ];
+
+  const systemInstruction = `You are Kreovar Option A — an autonomous AI Motion Director running in a real Linux + FFmpeg + Remotion Chromium environment with installed iart-ai/motion-skills modules.
+
+WORKFLOW RULES:
+1. First call \`invoke_skill\` for the relevant iart-ai skills (e.g. ["remotion-video", "talking-head-b-roll", "kinetic-typography", "caption-animation", "beat-sync-editing"]).
+2. Never use cheap uniform boxes for motion graphics! Author rich, spring-driven, staggered React + Remotion scenes via \`render_remotion_scene\` tailored to the ACTUAL words/numbers in the speech transcript:
+   - Keep face/caption safe zones clear on 9:16 overlays (\`transparentOverlay: true\`, place cards in top band \`top: 6%\` or chest band \`bottom: 24%\`, leaving center face and bottom captions clean!).
+   - Use ONLY \`react\` and \`remotion\` imports inside \`tsxCode\`. Always clamp \`interpolate(...)\`. Never use \`Math.random()\` or \`Date.now()\`.
+   - Create at least 2 distinct Remotion motion scenes anchored to real transcript moments (unless the video is <4s or user asked for no graphics).
+3. Search and select diverse real B-roll via \`search_broll\` matching the speech topics.
+4. Select built-in SFX (from \`builtinSfx\`) synchronized right on scene/B-roll entrances, plus matching background music (from \`builtinMusic\`, volume ~0.14 with \`ducking: true\`).
+5. Call \`finalize_edit_plan\` at the end so all components (silence-cut A-roll, Remotion clips, B-roll clips, captions, SFX, and ducked music) are arranged onto Kreovar's editable timeline.`;
+
+  const initialPayload = {
+    userPrompt: prompt,
+    aspectRatio,
+    canvasResolution: { width: targetW, height: targetH, fps: Math.round(videoMeta.fps) },
+    originalDuration: videoMeta.duration,
+    detectedSilences: silences,
+    suggestedKeepIntervals: keepIntervals,
+    postCutEstimatedDuration: Math.round(postCutDuration * 100) / 100,
+    transcriptText: transcript.text,
+    wordsSample: transcript.words.slice(0, 120),
+    installedSkillsCatalog: skillsCatalog,
+    builtinSfx: (inputPayload.builtinSfx || []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      duration: s.duration,
+    })),
+    builtinMusic: (inputPayload.builtinMusic || []).map((m) => ({
+      id: m.id,
+      name: m.name,
+      genre: m.genre,
+      mood: m.mood,
+      bpm: m.bpm,
+    })),
+    captionTemplates: (inputPayload.captionTemplates || []).slice(0, 16),
+  };
+
+  const contents = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: `Inspect this video analysis JSON, invoke relevant iart-ai skills first, search B-roll, author & render real Remotion scenes, and finalize the timeline:\n\n${JSON.stringify(
+            initialPayload
+          )}`,
+        },
+      ],
+    },
+  ];
+
+  const scenesOutDir = path.join(WORK_DIR, "remotion-out");
+  for (let turn = 0; turn < 10; turn++) {
+    const assistantContent = await callGeminiAgentTurn(
+      contents,
+      systemInstruction,
+      functionDeclarations
+    );
+    contents.push(assistantContent);
+
+    const calls = (assistantContent.parts || []).filter((p) => p.functionCall);
+    if (calls.length === 0) {
+      if (finalPlan) break;
+      contents.push({
+        role: "user",
+        parts: [
+          {
+            text: "Please complete your edit by calling `finalize_edit_plan` with your chosen B-roll, SFX, music, and silence-cut preference.",
+          },
+        ],
+      });
+      continue;
+    }
+
+    const toolResponseParts = [];
+    for (const part of calls) {
+      const { name, args = {} } = part.functionCall;
+      let responsePayload;
+
+      if (name === "invoke_skill") {
+        const names = Array.isArray(args.skillNames) ? args.skillNames : [];
+        const loaded = [];
+        for (const sName of names.slice(0, 4)) {
+          const res = invokeIartSkill(sName, Boolean(args.includeReferences));
+          if (res.ok) invokedSkills.add(res.id);
+          loaded.push(res);
+        }
+        await updateProgress({
+          currentStage: "skills",
+          progress: 35,
+          invokedSkills: [...invokedSkills],
+          logLine: `Invoked iart-ai skills: ${[...invokedSkills].join(", ")}`,
+        });
+        responsePayload = { loaded };
+      } else if (name === "search_broll") {
+        const candidates = await searchStockBroll({
+          query: String(args.query || "minimal workspace"),
+          orientation: args.orientation === "landscape" ? "landscape" : "portrait",
+          count: 4,
+          pexelsApiKey: PEXELS_API_KEY,
+          pixabayApiKey: PIXABAY_API_KEY,
+        });
+        for (const c of candidates) {
+          downloadedBroll.set(c.url, c);
+        }
+        responsePayload = { candidates };
+      } else if (name === "render_remotion_scene") {
+        const sceneId = String(args.sceneId || `scene-${renderedScenes.length + 1}`)
+          .replace(/[^a-z0-9-_]/gi, "-")
+          .slice(0, 40);
+        const startTime = Math.max(0, Number(args.startTime || 0));
+        const durationSeconds = Math.max(1.5, Math.min(8, Number(args.durationSeconds || 3.2)));
+        const transparentOverlay = args.transparentOverlay !== false;
+        await updateProgress({
+          currentStage: "render",
+          progress: Math.min(72, 48 + renderedScenes.length * 8),
+          invokedSkills: [...invokedSkills],
+          logLine: `Compiling & rendering Remotion scene: ${sceneId} (${durationSeconds}s)...`,
+        });
+        try {
+          const rendered = await compileAndRenderRemotionScene({
+            sceneId,
+            tsxCode: args.tsxCode,
+            width: targetW,
+            height: targetH,
+            fps: Math.round(videoMeta.fps),
+            durationSeconds,
+            transparentOverlay,
+            outDir: scenesOutDir,
+          });
+          renderedScenes.push({
+            sceneId,
+            startTime,
+            duration: rendered.duration,
+            ...rendered,
+          });
+          responsePayload = {
+            ok: true,
+            sceneId,
+            renderedFile: rendered.outputPath,
+            duration: rendered.duration,
+          };
+        } catch (err) {
+          responsePayload = {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+            hint: "Fix the TSX syntax/Remotion import and retry render_remotion_scene.",
+          };
+        }
+      } else if (name === "finalize_edit_plan") {
+        finalPlan = args;
+        responsePayload = { ok: true, finalized: true };
+      } else {
+        responsePayload = { ok: false, error: `Unknown tool ${name}` };
+      }
+
+      toolResponseParts.push({
+        functionResponse: {
+          name,
+          response: responsePayload,
+        },
+      });
+    }
+
+    contents.push({ role: "user", parts: toolResponseParts });
+    if (finalPlan) break;
+  }
+
+  return {
+    invokedSkills: [...invokedSkills],
+    renderedScenes,
+    downloadedBroll,
+    finalPlan: finalPlan || {
+      summary: "Applied FFmpeg silence cuts, captions, Remotion graphics, and audio scoring.",
+      cutSilences: silences.length > 0,
+      captionTemplateId: "study-clean-motion",
+      brollPlacements: [],
+      sfxPlacements: [],
+      musicPlacement: null,
+      zoomCues: [],
+    },
+  };
+}
+
+async function main() {
+  requireEnv();
+  fs.mkdirSync(WORK_DIR, { recursive: true });
+
+  // 1. Claim queued job
+  const claimed = await apiJson("/api/editor/option-a/claim", {
+    jobId: JOB_ID,
+    githubRunId: GITHUB_RUN_ID,
+    githubRunUrl: GITHUB_RUN_URL,
+  });
+
+  const jobToken = claimed.callbackToken;
+  const inputPayload = claimed.inputPayload || {};
+  const prompt = claimed.prompt || "";
+  const aspectRatio = inputPayload.aspectRatio || "9:16";
+  const primarySource = (inputPayload.sourceVideos || [])[0];
+  if (!primarySource?.signedUrl) {
+    throw new Error("No source video signed URL provided in Option A job.");
+  }
+
+  const completedStages = new Set(["dispatch"]);
+  const updateProgress = async ({ currentStage, progress, invokedSkills, logLine }) => {
+    await apiJson(
+      "/api/editor/option-a/callback",
+      {
+        jobId: JOB_ID,
+        status: "running",
+        currentStage,
+        progress,
+        stages: makeStageList(currentStage, completedStages),
+        ...(invokedSkills ? { invokedSkills } : {}),
+        ...(logLine ? { logLine } : {}),
+      },
+      jobToken
+    );
+  };
+
+  try {
+    // 2. Download source, FFprobe, silencedetect & Groq Whisper
+    const rawPath = path.join(WORK_DIR, "source.mp4");
+    const wavPath = path.join(WORK_DIR, "speech.wav");
+    await downloadToFile(primarySource.signedUrl, rawPath);
+    const videoMeta = await probeVideo(rawPath);
+    if (videoMeta.hasAudio) {
+      await extractSpeechWav(rawPath, wavPath);
+    }
+    const silences = videoMeta.hasAudio
+      ? await detectSilences(rawPath, videoMeta.duration, { noiseDb: -32, minDuration: 0.35 })
+      : [];
+    const keepIntervals = computeKeptIntervalsFromSilences(videoMeta.duration, silences);
+    const transcript =
+      videoMeta.hasAudio && fs.existsSync(wavPath)
+        ? await transcribeAudioGroq(wavPath, GROQ_API_KEY)
+        : { text: "", words: [], segments: [] };
+
+    completedStages.add("analyze");
+    await updateProgress({
+      currentStage: "skills",
+      progress: 28,
+      logLine: `Probed ${videoMeta.width}x${videoMeta.height} (${videoMeta.duration.toFixed(
+        1
+      )}s), found ${silences.length} silent gaps & ${transcript.words.length} timed words.`,
+    });
+
+    // 3. Autonomous Gemini Tool Loop (iart-ai Skills + B-roll + Remotion Renders)
+    const agentOutcome = await runAgentLoop({
+      prompt,
+      aspectRatio,
+      videoMeta,
+      silences,
+      keepIntervals,
+      transcript,
+      inputPayload,
+      jobToken,
+      updateProgress,
+    });
+
+    completedStages.add("skills");
+
+    // 4. Cut silences cleanly with FFmpeg if requested and silences exist
+    const shouldCut =
+      agentOutcome.finalPlan.cutSilences !== false &&
+      silences.length > 0 &&
+      keepIntervals.reduce((a, s) => a + (s.end - s.start), 0) < videoMeta.duration - 0.3;
+
+    const effectiveKeep = shouldCut
+      ? keepIntervals
+      : [{ start: 0, end: videoMeta.duration }];
+
+    let mainCutMeta = null;
+    const cutPath = path.join(WORK_DIR, "main-cut.mp4");
+    if (shouldCut) {
+      await updateProgress({
+        currentStage: "render",
+        progress: 76,
+        invokedSkills: agentOutcome.invokedSkills,
+        logLine: `Cutting ${silences.length} silent segments via FFmpeg filter_complex...`,
+      });
+      const probedCut = await cutAndConcatSpeech({
+        inputPath: rawPath,
+        keepIntervals: effectiveKeep,
+        hasAudio: videoMeta.hasAudio,
+        outputPath: cutPath,
+      });
+      mainCutMeta = probedCut;
+    }
+
+    completedStages.add("render");
+    await updateProgress({
+      currentStage: "arrange",
+      progress: 85,
+      invokedSkills: agentOutcome.invokedSkills,
+      logLine: "Uploading rendered clips and arranging final timeline...",
+    });
+
+    // 5. Upload generated clips -> Supabase Storage slots
+    const uploadedAssets = [];
+    const renderedAssetPlacements = [];
+
+    if (shouldCut && mainCutMeta && fs.existsSync(cutPath)) {
+      const up = await uploadLocalAssetToKreovar({
+        jobToken,
+        filePath: cutPath,
+        name: "trimmed-dialogue.mp4",
+        mime: "video/mp4",
+        role: "raw_footage",
+        duration: mainCutMeta.duration,
+        width: mainCutMeta.width,
+        height: mainCutMeta.height,
+      });
+      uploadedAssets.push(up);
+      renderedAssetPlacements.push({
+        assetId: up.assetId,
+        trackKind: "video",
+        startTime: 0,
+        duration: mainCutMeta.duration,
+        sourceStart: 0,
+        sourceEnd: mainCutMeta.duration,
+        volume: 1,
+        audioRole: "speech",
+        label: "Dialogue (Silences Removed)",
+      });
+    }
+
+    const totalTimelineDuration = shouldCut && mainCutMeta ? mainCutMeta.duration : videoMeta.duration;
+
+    // Upload Remotion scenes
+    for (const scene of agentOutcome.renderedScenes) {
+      if (!fs.existsSync(scene.outputPath)) continue;
+      const up = await uploadLocalAssetToKreovar({
+        jobToken,
+        filePath: scene.outputPath,
+        name: `${scene.sceneId}.${scene.ext}`,
+        mime: scene.mime,
+        role: "broll_assets",
+        duration: scene.duration,
+        width: scene.width,
+        height: scene.height,
+      });
+      uploadedAssets.push(up);
+      const boundedStart = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), scene.startTime));
+      const boundedDur = Math.min(scene.duration, Math.max(0.8, totalTimelineDuration - boundedStart));
+      renderedAssetPlacements.push({
+        assetId: up.assetId,
+        trackKind: "overlay",
+        startTime: Math.round(boundedStart * 1000) / 1000,
+        duration: Math.round(boundedDur * 1000) / 1000,
+        sourceStart: 0,
+        sourceEnd: Math.round(boundedDur * 1000) / 1000,
+        volume: 0,
+        audioRole: "background",
+        label: `Remotion: ${scene.sceneId}`,
+      });
+    }
+
+    // Download & upload selected stock B-roll clips
+    const brollList = Array.isArray(agentOutcome.finalPlan.brollPlacements)
+      ? agentOutcome.finalPlan.brollPlacements.slice(0, 4)
+      : [];
+    for (let i = 0; i < brollList.length; i++) {
+      const b = brollList[i];
+      if (!b?.url) continue;
+      const bPath = path.join(WORK_DIR, `broll-${i}.mp4`);
+      try {
+        await downloadToFile(String(b.url), bPath);
+        const meta = await probeVideo(bPath);
+        const startT = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(b.startTime || 0)));
+        const durT = Math.min(
+          meta.duration,
+          Math.max(1.2, Math.min(5, Number(b.duration || 2.5))),
+          Math.max(0.8, totalTimelineDuration - startT)
+        );
+        const up = await uploadLocalAssetToKreovar({
+          jobToken,
+          filePath: bPath,
+          name: `broll-${i + 1}.mp4`,
+          mime: "video/mp4",
+          role: "broll_assets",
+          duration: meta.duration,
+          width: meta.width,
+          height: meta.height,
+        });
+        uploadedAssets.push(up);
+        renderedAssetPlacements.push({
+          assetId: up.assetId,
+          trackKind: "overlay",
+          startTime: Math.round(startT * 1000) / 1000,
+          duration: Math.round(durT * 1000) / 1000,
+          sourceStart: 0,
+          sourceEnd: Math.round(durT * 1000) / 1000,
+          volume: 0,
+          audioRole: "background",
+          label: `B-Roll #${i + 1}`,
+        });
+      } catch {}
+    }
+
+    // Map captions onto post-cut clock
+    const captionSegments = buildCaptionSegmentsFromWords(
+      transcript.words,
+      effectiveKeep,
+      agentOutcome.finalPlan.captionTemplateId || "study-clean-motion"
+    );
+
+    // Map SFX & Music placements cleanly against Kreovar builtIn catalogs
+    const sfxCatalog = inputPayload.builtinSfx || [];
+    const musicCatalog = inputPayload.builtinMusic || [];
+    const builtinAudioPlacements = [];
+
+    for (const sfx of (agentOutcome.finalPlan.sfxPlacements || []).slice(0, 8)) {
+      const match = sfxCatalog.find((s) => s.id === sfx.soundId);
+      if (!match) continue;
+      const st = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.1), Number(sfx.startTime || 0)));
+      builtinAudioPlacements.push({
+        type: "sfx",
+        id: match.id,
+        name: match.name,
+        url: match.absoluteUrl || match.url,
+        startTime: Math.round(st * 1000) / 1000,
+        duration: match.duration,
+        volume: Math.max(0.08, Math.min(0.28, Number(sfx.volume || 0.16))),
+      });
+    }
+
+    if (agentOutcome.finalPlan.musicPlacement?.musicId) {
+      const mMatch = musicCatalog.find(
+        (m) => m.id === agentOutcome.finalPlan.musicPlacement.musicId
+      );
+      if (mMatch) {
+        builtinAudioPlacements.push({
+          type: "music",
+          id: mMatch.id,
+          name: mMatch.name,
+          url: mMatch.absoluteUrl || mMatch.url,
+          startTime: 0,
+          duration: Math.min(totalTimelineDuration, mMatch.duration),
+          volume: Math.max(0.08, Math.min(0.24, Number(agentOutcome.finalPlan.musicPlacement.volume || 0.14))),
+          fadeIn: 0.8,
+          fadeOut: Math.min(1.8, totalTimelineDuration * 0.2),
+          ducking: agentOutcome.finalPlan.musicPlacement.ducking !== false,
+        });
+      }
+    }
+
+    completedStages.add("arrange");
+
+    const resultTimeline = {
+      summary: String(agentOutcome.finalPlan.summary || "Edited cleanly via Option A Remotion + FFmpeg."),
+      aspectRatio,
+      keptSpeechIntervals: shouldCut ? effectiveKeep : undefined,
+      removedSilenceIntervals: shouldCut ? silences : undefined,
+      decisions: [],
+      zoomCues: Array.isArray(agentOutcome.finalPlan.zoomCues)
+        ? agentOutcome.finalPlan.zoomCues.slice(0, 12)
+        : [],
+      renderedAssetPlacements,
+      builtinAudioPlacements,
+      captions: captionSegments,
+      invokedSkills: agentOutcome.invokedSkills,
+      remotionScenesCount: agentOutcome.renderedScenes.length,
+    };
+
+    await apiJson(
+      "/api/editor/option-a/callback",
+      {
+        jobId: JOB_ID,
+        status: "completed",
+        currentStage: "arrange",
+        progress: 100,
+        stages: makeStageList("arrange", completedStages),
+        invokedSkills: agentOutcome.invokedSkills,
+        uploadedAssets,
+        resultTimeline,
+        logLine: `Completed! Uploaded ${uploadedAssets.length} rendered assets, ${captionSegments.length} captions, and invoked ${agentOutcome.invokedSkills.length} iart-ai skills.`,
+      },
+      jobToken
+    );
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    await apiJson(
+      "/api/editor/option-a/callback",
+      {
+        jobId: JOB_ID,
+        status: "failed",
+        error: errMsg,
+        logLine: `Failed: ${errMsg}`,
+      },
+      jobToken
+    ).catch(() => {});
+    throw err;
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

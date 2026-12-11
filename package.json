@@ -1,0 +1,24 @@
+{
+  "name": "kreovar-render-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stateless GitHub Actions Option A Remotion + FFmpeg render runner for Kreovar Studio.",
+  "scripts": {
+    "run:option-a": "node src/runOptionA.mjs",
+    "check:runner": "node --check src/runOptionA.mjs && node --check src/ffmpegTools.mjs && node --check src/remotionRenderer.mjs && node --check src/skillsTool.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "^4.0.290",
+    "@remotion/cli": "^4.0.290",
+    "@remotion/renderer": "^4.0.290",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "^4.0.290",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.8.2"
+  }
+}

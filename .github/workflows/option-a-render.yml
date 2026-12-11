@@ -1,0 +1,74 @@
+name: Kreovar Option A Render Runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "UUID of queued Kreovar Option A render job"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: option-a-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Run Option A Remotion + FFmpeg Edit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout runner
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Cache Remotion headless browser
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/remotion
+            ~/.cache/chromium
+            node_modules/.remotion
+          key: remotion-browser-linux-v1-${{ hashFiles('package-lock.json', 'package.json') }}
+          restore-keys: |
+            remotion-browser-linux-v1-
+
+      - name: Ensure FFmpeg and Chromium system libs
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 2
+          sudo apt-get update && sudo apt-get install -y \
+            libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
+            libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
+            libxfixes3 libxrandr2 libgbm1 libasound2t64 || true
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Pre-ensure Remotion browser
+        run: npx remotion browser ensure || true
+
+      - name: Execute Option A Render Agent
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          KREOVAR_SITE_URL: ${{ vars.KREOVAR_SITE_URL || 'https://kreovar.online' }}
+          OPTION_A_RUNNER_SECRET: ${{ secrets.OPTION_A_RUNNER_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node src/runOptionA.mjs
