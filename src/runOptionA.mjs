@@ -345,26 +345,61 @@ async function runAgentLoop({
               required: ["startTime", "endTime"],
             },
           },
+          editableOverlays: {
+            type: "ARRAY",
+            description:
+              "Optional interactive Kreovar timeline components (editable text cards, stat counters, or kinetic badges) so users can also tweak copy/colors/values directly in the Kreovar Inspector.",
+            items: {
+              type: "OBJECT",
+              properties: {
+                kind: {
+                  type: "STRING",
+                  description: "stat-counter | progress-ring | kinetic-badge | lower-third | split-title | offer-tag",
+                },
+                text: { type: "STRING" },
+                subtitle: { type: "STRING" },
+                startTime: { type: "NUMBER" },
+                duration: { type: "NUMBER" },
+                accent: { type: "STRING" },
+                value: { type: "NUMBER" },
+                prefix: { type: "STRING" },
+                suffix: { type: "STRING" },
+                x: { type: "NUMBER" },
+                y: { type: "NUMBER" },
+              },
+              required: ["kind", "text", "startTime", "duration"],
+            },
+          },
         },
         required: ["summary", "cutSilences"],
       },
     },
   ];
 
+  const isFromScratch = Boolean(inputPayload.fromScratch);
   const systemInstruction = `You are Kreovar Option A — an autonomous AI Motion Director running in a real Linux + FFmpeg + Remotion Chromium environment with installed iart-ai/motion-skills modules.
 
 WORKFLOW RULES:
-1. First call \`invoke_skill\` for the relevant iart-ai skills (e.g. ["remotion-video", "talking-head-b-roll", "kinetic-typography", "caption-animation", "beat-sync-editing"]).
-2. Never use cheap uniform boxes for motion graphics! Author rich, spring-driven, staggered React + Remotion scenes via \`render_remotion_scene\` tailored to the ACTUAL words/numbers in the speech transcript:
-   - Keep face/caption safe zones clear on 9:16 overlays (\`transparentOverlay: true\`, place cards in top band \`top: 6%\` or chest band \`bottom: 24%\`, leaving center face and bottom captions clean!).
+1. First call \`invoke_skill\` for the relevant iart-ai skills (e.g. ${
+    isFromScratch
+      ? '["remotion-video", "kinetic-typography", "animated-infographic", "chart-animation", "motion-art-direction", "soundtrack"]'
+      : '["remotion-video", "talking-head-b-roll", "kinetic-typography", "caption-animation", "beat-sync-editing"]'
+  }).
+2. ${
+    isFromScratch
+      ? "FROM-SCRATCH MOTION GRAPHICS PROJECT (NO UPLOADED VIDEO): Author 3 back-to-back full-canvas Remotion scenes via \`render_remotion_scene\` (\`transparentOverlay: false\`, e.g. Hook Scene 0..4s, Metric/Architecture Scene 4..8s, Finale/CTA Scene 8..12s). Use cinematic lighting beams, radial glows, grid coordinates, stacked 3D tilted cards, SVG sparklines/arcs, staggered spring choreography (\`spring\`, clamped \`interpolate\`), bold paired typography, and dramatic scale!"
+      : "Never use cheap uniform boxes for motion graphics! Author rich, spring-driven, staggered React + Remotion scenes via \`render_remotion_scene\` tailored to the ACTUAL words/numbers in the speech transcript:\n   - Keep face/caption safe zones clear on 9:16 overlays (\`transparentOverlay: true\`, place cards in top band \`top: 6%\` or chest band \`bottom: 24%\`, leaving center face and bottom captions clean!).\n   - Create at least 2 distinct Remotion motion scenes anchored to real transcript moments (unless the video is <4s or user asked for no graphics)."
+  }
    - Use ONLY \`react\` and \`remotion\` imports inside \`tsxCode\`. Always clamp \`interpolate(...)\`. Never use \`Math.random()\` or \`Date.now()\`.
-   - Create at least 2 distinct Remotion motion scenes anchored to real transcript moments (unless the video is <4s or user asked for no graphics).
-3. Search and select diverse real B-roll via \`search_broll\` matching the speech topics.
-4. Select built-in SFX (from \`builtinSfx\`) synchronized right on scene/B-roll entrances, plus matching background music (from \`builtinMusic\`, volume ~0.14 with \`ducking: true\`).
-5. Call \`finalize_edit_plan\` at the end so all components (silence-cut A-roll, Remotion clips, B-roll clips, captions, SFX, and ducked music) are arranged onto Kreovar's editable timeline.`;
+3. Search and select diverse real B-roll via \`search_broll\` matching the prompt/topics when visual footage helps.
+4. Select built-in SFX (from \`builtinSfx\`) synchronized right on scene/B-roll entrances, plus matching background music (from \`builtinMusic\`, volume ~0.16${
+    isFromScratch ? "" : " with `ducking: true`"
+  }).
+5. Optionally include \`editableOverlays\` in \`finalize_edit_plan\` so users also get editable native metric/badge cards on top of the Remotion layers, then call \`finalize_edit_plan\` to arrange every track onto Kreovar's editable timeline.`;
 
   const initialPayload = {
     userPrompt: prompt,
+    fromScratch: isFromScratch,
     aspectRatio,
     canvasResolution: { width: targetW, height: targetH, fps: Math.round(videoMeta.fps) },
     originalDuration: videoMeta.duration,
@@ -485,6 +520,7 @@ WORKFLOW RULES:
             sceneId,
             startTime,
             duration: rendered.duration,
+            transparentOverlay,
             ...rendered,
           });
           responsePayload = {
@@ -551,9 +587,15 @@ async function main() {
   const prompt = claimed.prompt || "";
   const aspectRatio = inputPayload.aspectRatio || "9:16";
   const primarySource = (inputPayload.sourceVideos || [])[0];
-  if (!primarySource?.signedUrl) {
-    throw new Error("No source video signed URL provided in Option A job.");
-  }
+  const fromScratch = Boolean(inputPayload.fromScratch || !primarySource?.signedUrl);
+  const dimensionsByRatio = {
+    "9:16": [1080, 1920],
+    "16:9": [1920, 1080],
+    "1:1": [1080, 1080],
+    "4:5": [1080, 1350],
+    "4:3": [1440, 1080],
+  };
+  const [canvasW, canvasH] = dimensionsByRatio[aspectRatio] || [1080, 1920];
 
   const completedStages = new Set(["dispatch"]);
   const updateProgress = async ({ currentStage, progress, invokedSkills, logLine }) => {
@@ -573,30 +615,50 @@ async function main() {
   };
 
   try {
-    // 2. Download source, FFprobe, silencedetect & Groq Whisper
+    // 2. Download source & analyze with FFmpeg + Whisper (or initialize from-scratch canvas)
     const rawPath = path.join(WORK_DIR, "source.mp4");
     const wavPath = path.join(WORK_DIR, "speech.wav");
-    await downloadToFile(primarySource.signedUrl, rawPath);
-    const videoMeta = await probeVideo(rawPath);
-    if (videoMeta.hasAudio) {
-      await extractSpeechWav(rawPath, wavPath);
+    let videoMeta = {
+      duration: 12,
+      width: canvasW,
+      height: canvasH,
+      fps: 30,
+      hasAudio: false,
+    };
+    let silences = [];
+    let keepIntervals = [{ start: 0, end: 12 }];
+    let transcript = { text: "", words: [], segments: [] };
+
+    if (!fromScratch && primarySource?.signedUrl) {
+      await downloadToFile(primarySource.signedUrl, rawPath);
+      videoMeta = await probeVideo(rawPath);
+      if (videoMeta.hasAudio) {
+        await extractSpeechWav(rawPath, wavPath);
+      }
+      silences = videoMeta.hasAudio
+        ? await detectSilences(rawPath, videoMeta.duration, { noiseDb: -32, minDuration: 0.35 })
+        : [];
+      keepIntervals = computeKeptIntervalsFromSilences(videoMeta.duration, silences);
+      transcript =
+        videoMeta.hasAudio && fs.existsSync(wavPath)
+          ? await transcribeAudioGroq(wavPath, GROQ_API_KEY)
+          : { text: "", words: [], segments: [] };
+    } else {
+      const secMatch = prompt.match(/\b(\d{1,2})\s*(?:-|\s)?(?:s|sec|secs|seconds)\b/i);
+      const parsedDur = secMatch ? Math.max(5, Math.min(30, Number(secMatch[1]))) : 12;
+      videoMeta.duration = parsedDur;
+      keepIntervals = [{ start: 0, end: parsedDur }];
     }
-    const silences = videoMeta.hasAudio
-      ? await detectSilences(rawPath, videoMeta.duration, { noiseDb: -32, minDuration: 0.35 })
-      : [];
-    const keepIntervals = computeKeptIntervalsFromSilences(videoMeta.duration, silences);
-    const transcript =
-      videoMeta.hasAudio && fs.existsSync(wavPath)
-        ? await transcribeAudioGroq(wavPath, GROQ_API_KEY)
-        : { text: "", words: [], segments: [] };
 
     completedStages.add("analyze");
     await updateProgress({
       currentStage: "skills",
       progress: 28,
-      logLine: `Probed ${videoMeta.width}x${videoMeta.height} (${videoMeta.duration.toFixed(
-        1
-      )}s), found ${silences.length} silent gaps & ${transcript.words.length} timed words.`,
+      logLine: fromScratch
+        ? `Initialized ${videoMeta.width}x${videoMeta.height} (${videoMeta.duration}s) blank Remotion studio canvas.`
+        : `Probed ${videoMeta.width}x${videoMeta.height} (${videoMeta.duration.toFixed(
+            1
+          )}s), found ${silences.length} silent gaps & ${transcript.words.length} timed words.`,
     });
 
     // 3. Autonomous Gemini Tool Loop (iart-ai Skills + B-roll + Remotion Renders)
@@ -607,7 +669,7 @@ async function main() {
       silences,
       keepIntervals,
       transcript,
-      inputPayload,
+      inputPayload: { ...inputPayload, fromScratch },
       jobToken,
       updateProgress,
     });
@@ -616,6 +678,7 @@ async function main() {
 
     // 4. Cut silences cleanly with FFmpeg if requested and silences exist
     const shouldCut =
+      !fromScratch &&
       agentOutcome.finalPlan.cutSilences !== false &&
       silences.length > 0 &&
       keepIntervals.reduce((a, s) => a + (s.end - s.start), 0) < videoMeta.duration - 0.3;
@@ -679,17 +742,26 @@ async function main() {
       });
     }
 
-    const totalTimelineDuration = shouldCut && mainCutMeta ? mainCutMeta.duration : videoMeta.duration;
+    const maxRemotionEnd = agentOutcome.renderedScenes.reduce(
+      (mx, s) => Math.max(mx, s.startTime + s.duration),
+      0
+    );
+    const totalTimelineDuration = shouldCut && mainCutMeta
+      ? mainCutMeta.duration
+      : fromScratch
+      ? Math.max(videoMeta.duration, maxRemotionEnd)
+      : videoMeta.duration;
 
     // Upload Remotion scenes
     for (const scene of agentOutcome.renderedScenes) {
       if (!fs.existsSync(scene.outputPath)) continue;
+      const useMainTrack = fromScratch && scene.transparentOverlay === false;
       const up = await uploadLocalAssetToKreovar({
         jobToken,
         filePath: scene.outputPath,
         name: `${scene.sceneId}.${scene.ext}`,
         mime: scene.mime,
-        role: "broll_assets",
+        role: useMainTrack ? "raw_footage" : "broll_assets",
         duration: scene.duration,
         width: scene.width,
         height: scene.height,
@@ -699,7 +771,7 @@ async function main() {
       const boundedDur = Math.min(scene.duration, Math.max(0.8, totalTimelineDuration - boundedStart));
       renderedAssetPlacements.push({
         assetId: up.assetId,
-        trackKind: "overlay",
+        trackKind: useMainTrack ? "video" : "overlay",
         startTime: Math.round(boundedStart * 1000) / 1000,
         duration: Math.round(boundedDur * 1000) / 1000,
         sourceStart: 0,
@@ -801,12 +873,32 @@ async function main() {
 
     completedStages.add("arrange");
 
+    const editableDecisions = Array.isArray(agentOutcome.finalPlan.editableOverlays)
+      ? agentOutcome.finalPlan.editableOverlays.slice(0, 6).map((ov) => ({
+          op: "addGraphic",
+          kind: ov.kind || "kinetic-badge",
+          text: String(ov.text || "KEY METRIC").slice(0, 45),
+          ...(ov.subtitle ? { subtitle: String(ov.subtitle).slice(0, 80) } : {}),
+          startTime: Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(ov.startTime || 0))),
+          duration: Math.max(1.0, Math.min(8, Number(ov.duration || 2.8))),
+          accent: /^#[0-9a-f]{6}$/i.test(String(ov.accent || "")) ? String(ov.accent) : "#38bdf8",
+          theme: "dark-slate",
+          motion: "pop",
+          ...(typeof ov.value === "number" ? { value: ov.value } : {}),
+          ...(ov.prefix ? { prefix: String(ov.prefix).slice(0, 8) } : {}),
+          ...(ov.suffix ? { suffix: String(ov.suffix).slice(0, 8) } : {}),
+          ...(typeof ov.x === "number" ? { x: Math.max(-0.45, Math.min(0.45, ov.x)) } : {}),
+          ...(typeof ov.y === "number" ? { y: Math.max(-0.45, Math.min(0.45, ov.y)) } : {}),
+        }))
+      : [];
+
     const resultTimeline = {
       summary: String(agentOutcome.finalPlan.summary || "Edited cleanly via Option A Remotion + FFmpeg."),
       aspectRatio,
       keptSpeechIntervals: shouldCut ? effectiveKeep : undefined,
       removedSilenceIntervals: shouldCut ? silences : undefined,
       decisions: [],
+      editableDecisions,
       zoomCues: Array.isArray(agentOutcome.finalPlan.zoomCues)
         ? agentOutcome.finalPlan.zoomCues.slice(0, 12)
         : [],
