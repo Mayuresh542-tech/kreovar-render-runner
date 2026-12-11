@@ -61,7 +61,7 @@ jobs:
       - name: Execute Option A Render Agent
         env:
           JOB_ID: ${{ inputs.job_id }}
-          KREOVAR_SITE_URL: ${{ vars.KREOVAR_SITE_URL || 'https://kreovar.online' }}
+          KREOVAR_SITE_URL: ${{ vars.KREOVAR_SITE_URL || 'https://kreovar.kreovarstudio.workers.dev' }}
           OPTION_A_RUNNER_SECRET: ${{ secrets.OPTION_A_RUNNER_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -77,7 +77,7 @@ jobs:
         if: failure()
         env:
           JOB_ID: ${{ inputs.job_id }}
-          KREOVAR_SITE_URL: ${{ vars.KREOVAR_SITE_URL || 'https://kreovar.online' }}
+          KREOVAR_SITE_URL: ${{ vars.KREOVAR_SITE_URL || 'https://kreovar.kreovarstudio.workers.dev' }}
           OPTION_A_RUNNER_SECRET: ${{ secrets.OPTION_A_RUNNER_SECRET }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

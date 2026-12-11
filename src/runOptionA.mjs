@@ -19,7 +19,7 @@ const RUNNER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const WORK_DIR = path.join(RUNNER_ROOT, "work");
 
 const JOB_ID = process.env.JOB_ID || "";
-const SITE_URL = (process.env.KREOVAR_SITE_URL || "https://kreovar.online").replace(/\/+$/, "");
+const SITE_URL = (process.env.KREOVAR_SITE_URL || "https://kreovar.kreovarstudio.workers.dev").replace(/\/+$/, "");
 const RUNNER_SECRET = process.env.OPTION_A_RUNNER_SECRET || "";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
