@@ -62,11 +62,11 @@ async function apiJson(endpoint, body, jobToken) {
 
 function makeStageList(activeId, completedIds = new Set()) {
   const defs = [
-    ["dispatch", "Dispatching Option A runner", "GitHub Actions runner claimed job"],
-    ["analyze", "FFmpeg silence scan & Whisper transcript", "Extracting audio, silences, and word timings"],
-    ["skills", "Invoking iart-ai motion & B-roll skills", "Loading SKILL.md recipes and searching media"],
-    ["render", "Rendering Remotion scenes & FFmpeg cuts", "Compiling React Remotion animations & cutting dead air"],
-    ["arrange", "Arranging timeline components", "Uploading assets and hydrating Kreovar timeline"],
+    ["dispatch", "Starting AI studio", "Workspace is ready"],
+    ["analyze", "Reviewing your project", "Listening to speech, scanning pacing, and setting layout..."],
+    ["skills", "Planning scenes & visuals", "Choosing motion styles, supporting clips, and music..."],
+    ["render", "Creating motion graphics & cuts", "Generating custom animations and tightening pauses..."],
+    ["arrange", "Building your timeline", "Placing every clip, title, sound, and music track..."],
   ];
   return defs.map(([id, title, label]) => ({
     id,
@@ -477,7 +477,7 @@ WORKFLOW RULES:
           currentStage: "skills",
           progress: 35,
           invokedSkills: [...invokedSkills],
-          logLine: `Invoked iart-ai skills: ${[...invokedSkills].join(", ")}`,
+          logLine: "Selected motion design & editing style guides...",
         });
         responsePayload = { loaded };
       } else if (name === "search_broll") {
@@ -503,7 +503,7 @@ WORKFLOW RULES:
           currentStage: "render",
           progress: Math.min(72, 48 + renderedScenes.length * 8),
           invokedSkills: [...invokedSkills],
-          logLine: `Compiling & rendering Remotion scene: ${sceneId} (${durationSeconds}s)...`,
+          logLine: `Creating motion graphic animation (${renderedScenes.length + 1})...`,
         });
         try {
           const rendered = await compileAndRenderRemotionScene({
@@ -655,10 +655,10 @@ async function main() {
       currentStage: "skills",
       progress: 28,
       logLine: fromScratch
-        ? `Initialized ${videoMeta.width}x${videoMeta.height} (${videoMeta.duration}s) blank Remotion studio canvas.`
-        : `Probed ${videoMeta.width}x${videoMeta.height} (${videoMeta.duration.toFixed(
+        ? `Set up your ${aspectRatio} canvas (${videoMeta.duration}s) for from-scratch motion graphics.`
+        : `Reviewed video (${videoMeta.duration.toFixed(
             1
-          )}s), found ${silences.length} silent gaps & ${transcript.words.length} timed words.`,
+          )}s), spotted ${silences.length} quiet pauses & ${transcript.words.length} timed words.`,
     });
 
     // 3. Autonomous Gemini Tool Loop (iart-ai Skills + B-roll + Remotion Renders)
@@ -694,7 +694,7 @@ async function main() {
         currentStage: "render",
         progress: 76,
         invokedSkills: agentOutcome.invokedSkills,
-        logLine: `Cutting ${silences.length} silent segments via FFmpeg filter_complex...`,
+        logLine: `Removing ${silences.length} awkward pauses smoothly...`,
       });
       const probedCut = await cutAndConcatSpeech({
         inputPath: rawPath,
@@ -710,7 +710,7 @@ async function main() {
       currentStage: "arrange",
       progress: 85,
       invokedSkills: agentOutcome.invokedSkills,
-      logLine: "Uploading rendered clips and arranging final timeline...",
+      logLine: "Saving finished scenes and arranging your timeline...",
     });
 
     // 5. Upload generated clips -> Supabase Storage slots
@@ -920,7 +920,7 @@ async function main() {
         invokedSkills: agentOutcome.invokedSkills,
         uploadedAssets,
         resultTimeline,
-        logLine: `Completed! Uploaded ${uploadedAssets.length} rendered assets, ${captionSegments.length} captions, and invoked ${agentOutcome.invokedSkills.length} iart-ai skills.`,
+        logLine: `Edit complete! Added ${uploadedAssets.length} custom visual scenes & clips onto your timeline.`,
       },
       jobToken
     );
