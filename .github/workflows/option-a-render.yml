@@ -53,7 +53,7 @@ jobs:
             libxfixes3 libxrandr2 libgbm1 libasound2t64 || true
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Pre-ensure Remotion browser
         run: npx remotion browser ensure || true
@@ -72,3 +72,16 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node src/runOptionA.mjs
+
+      - name: Report runner boot failure to Kreovar
+        if: failure()
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          KREOVAR_SITE_URL: ${{ vars.KREOVAR_SITE_URL || 'https://kreovar.online' }}
+          OPTION_A_RUNNER_SECRET: ${{ secrets.OPTION_A_RUNNER_SECRET }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sS -X POST "${KREOVAR_SITE_URL}/api/editor/option-a/callback" \
+            -H "Content-Type: application/json" \
+            -H "x-kreovar-runner-secret: ${OPTION_A_RUNNER_SECRET}" \
+            -d "{\"jobId\":\"${JOB_ID}\",\"status\":\"failed\",\"githubRunUrl\":\"${GITHUB_RUN_URL}\",\"error\":\"GitHub Actions runner failed during setup or execution.\"}" || true
