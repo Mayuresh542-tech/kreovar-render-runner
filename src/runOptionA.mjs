@@ -431,7 +431,7 @@ WORKFLOW RULES:
 2. ${
     isFromScratch
       ? "FROM-SCRATCH MOTION GRAPHICS PROJECT (NO UPLOADED VIDEO): Author 3 back-to-back full-canvas Remotion scenes via \`render_remotion_scene\` (\`transparentOverlay: false\`, e.g. Hook Scene 0..4s, Metric/Architecture Scene 4..8s, Finale/CTA Scene 8..12s). Use cinematic lighting beams, radial glows, grid coordinates, stacked 3D tilted cards, SVG sparklines/arcs, staggered spring choreography (\`spring\`, clamped \`interpolate\`), bold paired typography, and dramatic scale!"
-      : "Never use cheap uniform boxes for motion graphics! Author rich, spring-driven, staggered React + Remotion scenes via \`render_remotion_scene\` tailored to the ACTUAL words/numbers in the speech transcript:\n   - Keep face/caption safe zones clear on 9:16 overlays (\`transparentOverlay: true\`, place cards in top band \`top: 6%\` or chest band \`bottom: 24%\`, leaving center face and bottom captions clean!).\n   - Create at least 2 distinct Remotion motion scenes anchored to real transcript moments (unless the video is <4s or user asked for no graphics)."
+      : "Never use cheap uniform boxes for motion graphics! Author rich, spring-driven, staggered React + Remotion scenes via \`render_remotion_scene\` tailored to the ACTUAL words/numbers in the speech transcript:\n   - CRITICAL ALPHA RULE (\`transparentOverlay: true\`): Root \`<AbsoluteFill>\` MUST use \`backgroundColor: 'transparent'\` (NEVER opaque full-screen dark fills!) so the speaker video underneath stays 100% visible.\n   - Build AutoAE-level floating overlays: 3D perspective tilted frosted glass stat cards with rim glow, animated SVG sparklines & radial gauges, kinetic staggered headline callouts, and accented badges placed strictly in top (\`top: 6%\`) or lower-chest (\`bottom: 24%\`) safe bands — keeping center face & bottom captions clear.\n   - Create 2–3 distinct Remotion motion overlays anchored to concrete transcript hooks/numbers, plus 2–4 relevant stock B-roll cutaways (\`search_broll\`), rhythmic zoom punches, SFX on every beat/hit, and ducked music."
   }
    - Use ONLY \`react\` and \`remotion\` imports inside \`tsxCode\`. Always clamp \`interpolate(...)\`. Never use \`Math.random()\` or \`Date.now()\`.
 3. Search and select diverse real B-roll via \`search_broll\` matching the prompt/topics when visual footage helps.
@@ -934,8 +934,8 @@ async function main() {
           ...(typeof ov.value === "number" ? { value: ov.value } : {}),
           ...(ov.prefix ? { prefix: String(ov.prefix).slice(0, 8) } : {}),
           ...(ov.suffix ? { suffix: String(ov.suffix).slice(0, 8) } : {}),
-          ...(typeof ov.x === "number" ? { x: Math.max(-0.45, Math.min(0.45, ov.x)) } : {}),
-          ...(typeof ov.y === "number" ? { y: Math.max(-0.45, Math.min(0.45, ov.y)) } : {}),
+          ...(typeof ov.x === "number" ? { x: Math.max(-0.26, Math.min(0.26, ov.x)) } : {}),
+          ...(typeof ov.y === "number" ? { y: Math.max(-0.36, Math.min(0.36, ov.y)) } : {}),
         }))
       : [];
 
