@@ -168,34 +168,77 @@ function buildCaptionSegmentsFromWords(words, keepIntervals, templateId = "study
   });
 }
 
+const DEFAULT_GEMINI_MODELS = [
+  process.env.GEMINI_OPTION_A_MODEL,
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-2.5-flash-lite",
+].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
+
+let cachedWorkingGeminiModel = "";
+
 async function callGeminiAgentTurn(contents, systemInstruction, functionDeclarations) {
-  const model = process.env.GEMINI_OPTION_A_MODEL || "gemini-2.5-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-    GEMINI_API_KEY
-  )}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents,
-      tools: [{ functionDeclarations }],
-      generationConfig: {
-        temperature: 0.35,
-        maxOutputTokens: 8192,
-      },
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(`Gemini error (${res.status}): ${JSON.stringify(data).slice(0, 260)}`);
+  const candidates = cachedWorkingGeminiModel
+    ? [cachedWorkingGeminiModel, ...DEFAULT_GEMINI_MODELS.filter((m) => m !== cachedWorkingGeminiModel)]
+    : DEFAULT_GEMINI_MODELS;
+
+  const errors = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      GEMINI_API_KEY
+    )}`;
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents,
+          tools: [{ functionDeclarations }],
+          generationConfig: {
+            temperature: 0.35,
+            maxOutputTokens: 8192,
+          },
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const summary = JSON.stringify(data).slice(0, 180);
+        errors.push(`${model} (${res.status}): ${summary}`);
+        const retryable = [404, 429, 500, 502, 503, 504].includes(res.status);
+        if (retryable && i < candidates.length - 1) {
+          if (res.status === 429 || res.status >= 500) {
+            await new Promise((r) => setTimeout(r, 800));
+          }
+          continue;
+        }
+        throw new Error(`AI generation issue (${res.status}): ${summary}`);
+      }
+      const cand = data.candidates?.[0];
+      if (!cand?.content) {
+        errors.push(`${model}: empty response`);
+        if (i < candidates.length - 1) continue;
+        throw new Error("AI studio returned an empty response.");
+      }
+      cachedWorkingGeminiModel = model;
+      return cand.content;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(`${model}: ${msg}`);
+      if (i < candidates.length - 1) {
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+      throw new Error(`AI service temporarily unavailable (${errors.slice(0, 2).join(" | ")})`);
+    }
   }
-  const cand = data.candidates?.[0];
-  if (!cand?.content) {
-    throw new Error("Gemini returned an empty response.");
-  }
-  return cand.content;
+  throw new Error(`AI service failed (${errors.join(" | ")})`);
 }
 
 async function runAgentLoop({
@@ -395,7 +438,11 @@ WORKFLOW RULES:
 4. Select built-in SFX (from \`builtinSfx\`) synchronized right on scene/B-roll entrances, plus matching background music (from \`builtinMusic\`, volume ~0.16${
     isFromScratch ? "" : " with `ducking: true`"
   }).
-5. Optionally include \`editableOverlays\` in \`finalize_edit_plan\` so users also get editable native metric/badge cards on top of the Remotion layers, then call \`finalize_edit_plan\` to arrange every track onto Kreovar's editable timeline.`;
+5. Always include 2–4 \`editableOverlays\` in \`finalize_edit_plan\` (${
+    isFromScratch
+      ? "e.g. stacked animated title card, live stat counter, progress ring, or kinetic badge cleanly positioned inside the scenes"
+      : "interactive metric counters, badges, or split titles tailored to the speech"
+  }) so users can customize headlines, numbers, and colors directly in the Kreovar Inspector, then call \`finalize_edit_plan\` to arrange every track onto Kreovar's editable timeline.`;
 
   const initialPayload = {
     userPrompt: prompt,
@@ -778,7 +825,7 @@ async function main() {
         sourceEnd: Math.round(boundedDur * 1000) / 1000,
         volume: 0,
         audioRole: "background",
-        label: `Remotion: ${scene.sceneId}`,
+        label: `Motion Scene: ${scene.sceneId}`,
       });
     }
 
@@ -893,7 +940,7 @@ async function main() {
       : [];
 
     const resultTimeline = {
-      summary: String(agentOutcome.finalPlan.summary || "Edited cleanly via Option A Remotion + FFmpeg."),
+      summary: String(agentOutcome.finalPlan.summary || "Edited cleanly via Cloud Studio."),
       aspectRatio,
       keptSpeechIntervals: shouldCut ? effectiveKeep : undefined,
       removedSilenceIntervals: shouldCut ? silences : undefined,
