@@ -688,7 +688,7 @@ async function main() {
       keepIntervals = computeKeptIntervalsFromSilences(videoMeta.duration, silences);
       transcript =
         videoMeta.hasAudio && fs.existsSync(wavPath)
-          ? await transcribeAudioGroq(wavPath, GROQ_API_KEY)
+          ? await transcribeAudioGroq(wavPath, GROQ_API_KEY, GEMINI_API_KEY, videoMeta.duration)
           : { text: "", words: [], segments: [] };
     } else {
       const secMatch = prompt.match(/\b(\d{1,2})\s*(?:-|\s)?(?:s|sec|secs|seconds)\b/i);

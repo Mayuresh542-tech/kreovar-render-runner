@@ -135,48 +135,150 @@ export async function detectSilences(
   return silences;
 }
 
-export async function transcribeAudioGroq(wavPath, groqApiKey) {
-  if (!groqApiKey) {
-    return { text: "", words: [], segments: [] };
-  }
+async function transcribeAudioGemini(wavPath, geminiApiKey, durationSec = 30) {
+  if (!geminiApiKey || !fs.existsSync(wavPath)) return null;
   const wavBuffer = fs.readFileSync(wavPath);
-  const form = new FormData();
-  form.append("file", new Blob([wavBuffer], { type: "audio/wav" }), "audio.wav");
-  form.append("model", "whisper-large-v3-turbo");
-  form.append("response_format", "verbose_json");
-  form.append("timestamp_granularities[]", "word");
-  form.append("timestamp_granularities[]", "segment");
-
-  const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${groqApiKey}` },
-    body: form,
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Groq Whisper error (${res.status}): ${errText.slice(0, 200)}`);
+  if (wavBuffer.length > 18 * 1024 * 1024) return null;
+  const b64 = wavBuffer.toString("base64");
+  const models = ["gemini-3-flash-preview", "gemini-3.5-flash-lite"];
+  for (const model of models) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          geminiApiKey
+        )}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: "audio/wav",
+                      data: b64,
+                    },
+                  },
+                  {
+                    text: `Transcribe the exact speech verbatim (keep Hinglish/Hindi or English clearly readable in Latin or original script). Total duration is ${Number(
+                      durationSec || 30
+                    ).toFixed(
+                      2
+                    )}s. Return strict JSON: {"text": string, "segments": [{"text": string, "start": number, "end": number}]}.`,
+                  },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json",
+            },
+          }),
+          signal: AbortSignal.timeout(90_000),
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const parsed = JSON.parse(rawText);
+      const segments = Array.isArray(parsed.segments)
+        ? parsed.segments
+            .map((s) => ({
+              text: String(s.text || "").trim(),
+              start: Math.max(0, Number(s.start || 0)),
+              end: Math.max(0.05, Number(s.end || 0)),
+            }))
+            .filter((s) => s.text && s.end > s.start)
+        : [];
+      const words = [];
+      for (const seg of segments) {
+        const parts = seg.text.split(/\s+/).filter(Boolean);
+        const span = Math.max(0.1, seg.end - seg.start);
+        const step = span / Math.max(1, parts.length);
+        parts.forEach((w, idx) => {
+          words.push({
+            word: w,
+            start: Math.round((seg.start + idx * step) * 1000) / 1000,
+            end: Math.round((seg.start + (idx + 1) * step) * 1000) / 1000,
+          });
+        });
+      }
+      return {
+        text: String(parsed.text || segments.map((s) => s.text).join(" ")).trim(),
+        words,
+        segments,
+      };
+    } catch {}
   }
-  const data = await res.json();
-  const words = Array.isArray(data.words)
-    ? data.words.map((w) => ({
-        word: String(w.word || "").trim(),
-        start: Number(w.start || 0),
-        end: Number(w.end || 0),
-      }))
-    : [];
-  const segments = Array.isArray(data.segments)
-    ? data.segments.map((s) => ({
-        text: String(s.text || "").trim(),
-        start: Number(s.start || 0),
-        end: Number(s.end || 0),
-      }))
-    : [];
-  return {
-    text: String(data.text || "").trim(),
-    words: words.filter((w) => w.word),
-    segments: segments.filter((s) => s.text),
-  };
+  return null;
+}
+
+export async function transcribeAudioGroq(
+  wavPath,
+  groqApiKey,
+  geminiApiKey = "",
+  durationSec = 30
+) {
+  const errors = [];
+  if (groqApiKey) {
+    const wavBuffer = fs.readFileSync(wavPath);
+    for (const model of ["whisper-large-v3", "whisper-large-v3-turbo"]) {
+      try {
+        const form = new FormData();
+        form.append("file", new Blob([wavBuffer], { type: "audio/wav" }), "audio.wav");
+        form.append("model", model);
+        form.append("response_format", "verbose_json");
+        form.append("timestamp_granularities[]", "word");
+        form.append("timestamp_granularities[]", "segment");
+
+        const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${groqApiKey}` },
+          body: form,
+          signal: AbortSignal.timeout(90_000),
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          errors.push(`${model} (${res.status}): ${errText.slice(0, 120)}`);
+          continue;
+        }
+        const data = await res.json();
+        const words = Array.isArray(data.words)
+          ? data.words.map((w) => ({
+              word: String(w.word || "").trim(),
+              start: Number(w.start || 0),
+              end: Number(w.end || 0),
+            }))
+          : [];
+        const segments = Array.isArray(data.segments)
+          ? data.segments.map((s) => ({
+              text: String(s.text || "").trim(),
+              start: Number(s.start || 0),
+              end: Number(s.end || 0),
+            }))
+          : [];
+        return {
+          text: String(data.text || "").trim(),
+          words: words.filter((w) => w.word),
+          segments: segments.filter((s) => s.text),
+        };
+      } catch (err) {
+        errors.push(`${model}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  const geminiFallback = await transcribeAudioGemini(wavPath, geminiApiKey, durationSec);
+  if (geminiFallback) {
+    return geminiFallback;
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Speech transcription unavailable (${errors[0]}).`);
+  }
+  return { text: "", words: [], segments: [] };
 }
 
 export function computeKeptIntervalsFromSilences(duration, silences, padSec = 0.09) {
