@@ -76,6 +76,11 @@ const s1 = allocateNonCollidingSlot(occupied, "9:16", 6.0, 2.5, "top-band");
 const s2 = allocateNonCollidingSlot(occupied, "9:16", 6.2, 2.5, "top-band");
 assert.equal(s1?.id, "top-band");
 assert.notEqual(s2?.id, "top-band", "Second concurrent overlay must move to a free non-colliding zone");
+assert.equal(
+  allocateNonCollidingSlot(occupied, "9:16", 6.4, 2.0, "lower-right", true),
+  null,
+  "Strict exclusiveWindow=true mode must reject double graphics on any already-occupied beat"
+);
 assert.ok(!windowsOverlap(0, 1, 1.5, 2.5, 0.15));
 console.log("PASS [2/4]: Strict non-overlapping captions & spatial anti-collision allocator verified.");
 

@@ -204,16 +204,19 @@ function windowsOverlap(aStart, aEnd, bStart, bEnd, gap = 0.15) {
   return aStart < bEnd + gap && bStart < aEnd + gap;
 }
 
-function allocateNonCollidingSlot(occupied, aspectRatio, startTime, duration, preferredZone) {
+function allocateNonCollidingSlot(occupied, aspectRatio, startTime, duration, preferredZone, exclusiveWindow = false) {
   const isLandscape = aspectRatio === "16:9" || aspectRatio === "4:3";
   const presets = isLandscape ? ZONE_LAYOUTS.landscape : ZONE_LAYOUTS.portrait;
   const endTime = startTime + duration;
 
-  // Never overlap a floating overlay on top of a full-frame Cover scene or B-roll cutaway
-  const blockedFullFrame = occupied.some(
-    (item) => item.zone === "full-frame" && windowsOverlap(startTime, endTime, item.start, item.end, 0.1)
+  // Enforce strict 1-foreground-graphic-per-beat when exclusiveWindow is true (zero double graphics),
+  // and always block floating overlays from sitting on top of full-frame Cover scenes or B-roll cutaways.
+  const blocked = occupied.some((item) =>
+    exclusiveWindow
+      ? windowsOverlap(startTime, endTime, item.start, item.end, 0.25)
+      : item.zone === "full-frame" && windowsOverlap(startTime, endTime, item.start, item.end, 0.1)
   );
-  if (blockedFullFrame) return null;
+  if (blocked) return null;
 
   const ordered = preferredZone
     ? [
@@ -530,22 +533,23 @@ WORKFLOW RULES:
       ? '["remotion-video", "kinetic-typography", "animated-infographic", "chart-animation", "motion-art-direction", "soundtrack"] (or ad-creative-video / launch-video / explainer-video / manim / map-animation / isometric-animation / text-message-animation / audiogram / particle-system / shader-glsl / promo-video / wrapped-video depending on prompt!)'
       : '["remotion-video", "talking-head-b-roll", "kinetic-typography", "caption-animation", "beat-sync-editing"]'
   }).
-2. TYPOGRAPHY ARSENAL (16 Google Fonts globally loaded in Chromium):
-   - Display & Kinetic Impact: 'Anton', 'Bebas Neue', 'Bangers', 'Syne', 'Oswald'
+2. TYPOGRAPHY & CAPTION ARSENAL:
+   - Display & Kinetic Impact: 'Syne', 'Oswald', 'Bebas Neue', 'Anton'
    - Editorial & Luxury Serif (with italic accents!): 'Playfair Display', 'Instrument Serif', 'Cormorant Garamond'
    - Geometric UI Sans: 'Space Grotesk', 'Plus Jakarta Sans', 'Outfit', 'Montserrat', 'Inter', 'Poppins'
    - Tech / Code / Counters: 'JetBrains Mono' | Handwritten Marker Notes: 'Caveat'
    Use bold editorial font pairings (e.g., \`Syne\` uppercase headline + \`Instrument Serif\` italic keyword highlight + \`JetBrains Mono\` tracking label), negative tracking (\`-0.03em\`), stroke/fill optical contrast, gradient-clipped ink, and staggered spring reveals!
+   For synchronized speech captions, pick a crisp, editorial studio template from \`captionTemplates\` (preferring \`executive-minimal\`, \`keynote-matte\`, \`editorial-champagne\`, \`documentary-serif\`, \`study-premiere-editorial\`, \`study-ali-abdaal\`, \`founder-clean\`, \`bloomberg-mono\`, \`study-clean-motion\`, or \`study-thora-cinematic\` — never loud cartoon or neon-glow captions).
 3. AUTOAE-LEVEL MOTION GRAPHICS & ALIGNMENT:
    ${
      isFromScratch
        ? "- FROM-SCRATCH SHOWCASE: Author 3 back-to-back FULL-SCREEN AutoAE scenes (\`transparentOverlay: false\`, \`layoutZone: 'full-frame'\`, covering 0..4s, 4..8s, 8..12s). Use 3D perspective tilted glass decks (\`perspective(1200px) rotateX(...) rotateY(...)\`), animated SVG path draw-on curves & gauges (\`@remotion/shapes\`, \`@remotion/paths\`), volumetric light beams, dot-matrix coordinate grids, staggered typography cascades, and multi-node charts."
        : "- TALKING-HEAD HYBRID CINEMA (Follow Rule B + Rule C from talking-head-b-roll):\n     a) Author AT LEAST 1 FULL-SCREEN AutoAE Explainer \"Cover\" Scene (\`transparentOverlay: false\`, \`layoutZone: 'full-frame'\`, 2.5–4.0s) synced cleanly to a core numeric claim, comparison, timeline, or system concept while the speaker's audio & captions keep playing smoothly!\n     b) Author 1–2 AutoAE Floating Transparent Overlays (\`transparentOverlay: true\`) with root \`<AbsoluteFill style={{ backgroundColor: 'transparent' }}>\` (NEVER full dark fills!) anchored strictly inside a non-colliding \`layoutZone\` (\`top-band\`, \`upper-left\`, \`upper-right\`, \`lower-left\`, \`lower-right\` on 9:16; \`top-right\`, \`bottom-right\`, \`top-left\`, \`bottom-left\` on 16:9). Keep center speaker face AND bottom 20% caption band 100% clear!"
    }
-   - ZERO OVERLAP DISCIPLINE: Never put two overlays, B-roll cutaways, and full-frame Cover scenes on top of each other at the same timestamp! Space them cleanly along the timeline or across non-overlapping layoutZones.
+   - ONE CONCEPT / ONE GRAPHIC PER BEAT (ZERO DOUBLE GRAPHICS): NEVER show two overlays, B-roll cutaways, full-frame Cover scenes, \`editableOverlays\`, or \`editorialTextOverlays\` at the same timestamp! Every spoken beat gets at most ONE visual element in its time window (keep >= 0.3s breathing gap between adjacent visuals; never echo a Remotion Motion Scene stat with a duplicate \`editableOverlay\` or \`editorialTextOverlay\`).
    - Imports allowed in \`tsxCode\`: ONLY \`'react'\`, \`'remotion'\`, \`'@remotion/shapes'\`, \`'@remotion/paths'\`, \`'@remotion/noise'\`, \`'d3-shape'\`, \`'d3-scale'\`. NEVER import \`@remotion/google-fonts\` (fonts are ALREADY globally loaded in Root.tsx — just set \`fontFamily\` CSS strings directly!). NEVER use \`staticFile()\`, \`<Audio>\`, or \`<Video>\` inside TSX (audio/video live on Kreovar timeline — drive bars/waveforms deterministically from \`useCurrentFrame()\`). Always clamp \`interpolate(...)\`. Never use \`Math.random()\` or \`Date.now()\`.
    - SKILL ADAPTATION RULE: Use invoked SKILL.md docs for motion choreography, visual hierarchy, typography, and pacing. Ignore external third-party CLI setup instructions inside skills (like \`FAL_KEY\`, \`ELEVENLABS_API_KEY\`, local \`manim\` CLI, or asking the user for keys/photos) — ALWAYS realize every style directly inside React + Remotion TSX and Kreovar timeline tools!
-4. B-ROLL: Search and place 2–4 diverse Pexels/Pixabay B-roll clips ONLY in clean gaps where no full-frame Cover scene or floating overlay is sitting.
+4. B-ROLL: Search and place 2–4 diverse Pexels/Pixabay B-roll clips ONLY in clean gaps where no Motion Scene or other visual sits.
 5. SFX + BACKGROUND MUSIC (REQUIRED UNLESS PROMPT SAYS NO MUSIC):
    - Place crisp built-in SFX hits right on motion scene & B-roll transitions.
    - ALWAYS pick a fitting \`musicPlacement\` track from \`builtinMusic\`: ${
@@ -553,7 +557,7 @@ WORKFLOW RULES:
        ? "use \`volume: 0.72\`, \`ducking: false\`"
        : "use \`volume: 0.48\` with \`ducking: true\` so music stays warm and audible under voice and swells smoothly in pauses"
    }.
-6. Optionally add 1–3 non-colliding \`editableOverlays\` or \`editorialTextOverlays\` placed in clean unoccupied timestamps/zones for Creator Inspector editing, then call \`finalize_edit_plan\`.`;
+6. Optionally add 1–2 \`editableOverlays\` or \`editorialTextOverlays\` ONLY for beats that do NOT already have a Motion Scene or B-roll clip, then call \`finalize_edit_plan\`.`;
 
   const initialPayload = {
     userPrompt: prompt,
@@ -722,7 +726,7 @@ WORKFLOW RULES:
     finalPlan: finalPlan || {
       summary: "Applied FFmpeg silence cuts, captions, Remotion graphics, and audio scoring.",
       cutSilences: silences.length > 0,
-      captionTemplateId: "study-clean-motion",
+      captionTemplateId: "executive-minimal",
       brollPlacements: [],
       sfxPlacements: [],
       musicPlacement: null,
@@ -924,12 +928,9 @@ async function main() {
       const boundedDur = Math.min(scene.duration, Math.max(0.8, totalTimelineDuration - boundedStart));
       const zone = isOpaqueCover ? "full-frame" : scene.layoutZone || "top-band";
 
-      // Avoid placing two opaque Cover scenes at the exact same timestamp
+      // Enforce 1-graphic-per-beat: never stack two Motion Scenes at the same timestamp
       if (
-        isOpaqueCover &&
-        occupiedRegions.some(
-          (r) => r.zone === "full-frame" && windowsOverlap(boundedStart, boundedStart + boundedDur, r.start, r.end, 0.05)
-        )
+        occupiedRegions.some((r) => windowsOverlap(boundedStart, boundedStart + boundedDur, r.start, r.end, 0.25))
       ) {
         continue;
       }
@@ -976,9 +977,7 @@ async function main() {
         Math.max(0.8, totalTimelineDuration - startT)
       );
       if (
-        occupiedRegions.some(
-          (r) => r.zone === "full-frame" && windowsOverlap(startT, startT + estDurT, r.start, r.end, 0.15)
-        )
+        occupiedRegions.some((r) => windowsOverlap(startT, startT + estDurT, r.start, r.end, 0.25))
       ) {
         continue;
       }
@@ -1021,7 +1020,7 @@ async function main() {
     const captionSegments = buildCaptionSegmentsFromWords(
       transcript.words,
       effectiveKeep,
-      agentOutcome.finalPlan.captionTemplateId || "viral-hinglish-pop"
+      agentOutcome.finalPlan.captionTemplateId || "executive-minimal"
     );
 
     // Map SFX & Music placements cleanly against Kreovar builtIn catalogs
@@ -1084,7 +1083,7 @@ async function main() {
     for (const ov of (Array.isArray(agentOutcome.finalPlan.editableOverlays) ? agentOutcome.finalPlan.editableOverlays : []).slice(0, 6)) {
       const startTime = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(ov.startTime || 0)));
       const duration = Math.min(Math.max(1.0, Math.min(6, Number(ov.duration || 2.8))), Math.max(0.8, totalTimelineDuration - startTime));
-      const slot = allocateNonCollidingSlot(occupiedRegions, aspectRatio, startTime, duration, ov.zone);
+      const slot = allocateNonCollidingSlot(occupiedRegions, aspectRatio, startTime, duration, ov.zone, true);
       if (!slot) continue;
       editableDecisions.push({
         op: "addGraphic",
@@ -1107,7 +1106,7 @@ async function main() {
     for (const et of (Array.isArray(agentOutcome.finalPlan.editorialTextOverlays) ? agentOutcome.finalPlan.editorialTextOverlays : []).slice(0, 4)) {
       const startTime = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(et.startTime || 0)));
       const duration = Math.min(Math.max(1.0, Math.min(5, Number(et.duration || 2.5))), Math.max(0.8, totalTimelineDuration - startTime));
-      const slot = allocateNonCollidingSlot(occupiedRegions, aspectRatio, startTime, duration, et.zone);
+      const slot = allocateNonCollidingSlot(occupiedRegions, aspectRatio, startTime, duration, et.zone, true);
       if (!slot) continue;
       const fontName = String(et.font || "Syne").slice(0, 60);
       const colorHex = /^#[0-9a-f]{6}$/i.test(String(et.color || "")) ? String(et.color) : "#FFFFFF";
