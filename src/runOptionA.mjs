@@ -525,14 +525,28 @@ async function runAgentLoop({
   ];
 
   const isFromScratch = Boolean(inputPayload.fromScratch);
+  const selectedStylePack =
+    inputPayload.selectedStylePack &&
+    typeof inputPayload.selectedStylePack === "object" &&
+    inputPayload.selectedStylePack.id &&
+    inputPayload.selectedStylePack.id !== "auto"
+      ? inputPayload.selectedStylePack
+      : null;
+
+  const styleDirective = selectedStylePack
+    ? `MANDATORY USER-CHOSEN VIDEO STYLE: "${selectedStylePack.label}" (Pack: ${selectedStylePack.pack}).
+   YOU MUST call \`invoke_skill\` with ${JSON.stringify(selectedStylePack.skills.slice(0, 3))} on your VERY FIRST turn, and direct the entire edit (Remotion TSX visuals, motion language, typography, color mood, and captions) faithfully in this style: ${selectedStylePack.creativeDirection}`
+    : `Choose the EXACT matching skills from \`installedSkillsCatalog\` for the user's prompt & video genre (e.g. ${
+        isFromScratch
+          ? '["remotion-video", "kinetic-typography", "animated-infographic", "chart-animation", "motion-art-direction", "soundtrack"] (or ad-creative-video / launch-video / explainer-video / manim / map-animation / isometric-animation / text-message-animation / audiogram / particle-system / shader-glsl / promo-video / wrapped-video depending on prompt!)'
+          : '["remotion-video", "talking-head-b-roll", "kinetic-typography", "caption-animation", "beat-sync-editing"]'
+      }).`;
+
   const systemInstruction = `You are Kreovar AI Motion Director running in a Linux + FFmpeg + Remotion Chromium studio with all 19 installed iart-ai/motion-skills packs (55 skills).
 
 WORKFLOW RULES:
-1. First call \`invoke_skill\` selecting the EXACT matching skills from \`installedSkillsCatalog\` for the user's prompt & video genre (e.g. ${
-    isFromScratch
-      ? '["remotion-video", "kinetic-typography", "animated-infographic", "chart-animation", "motion-art-direction", "soundtrack"] (or ad-creative-video / launch-video / explainer-video / manim / map-animation / isometric-animation / text-message-animation / audiogram / particle-system / shader-glsl / promo-video / wrapped-video depending on prompt!)'
-      : '["remotion-video", "talking-head-b-roll", "kinetic-typography", "caption-animation", "beat-sync-editing"]'
-  }).
+1. First call \`invoke_skill\`:
+   ${styleDirective}
 2. TYPOGRAPHY & CAPTION ARSENAL:
    - Display & Kinetic Impact: 'Syne', 'Oswald', 'Bebas Neue', 'Anton'
    - Editorial & Luxury Serif (with italic accents!): 'Playfair Display', 'Instrument Serif', 'Cormorant Garamond'
@@ -547,6 +561,7 @@ WORKFLOW RULES:
        : "- TALKING-HEAD HYBRID CINEMA (Follow Rule B + Rule C from talking-head-b-roll):\n     a) Author AT LEAST 1 FULL-SCREEN AutoAE Explainer \"Cover\" Scene (\`transparentOverlay: false\`, \`layoutZone: 'full-frame'\`, 2.5–4.0s) synced cleanly to a core numeric claim, comparison, timeline, or system concept while the speaker's audio & captions keep playing smoothly!\n     b) Author 1–2 AutoAE Floating Transparent Overlays (\`transparentOverlay: true\`) with root \`<AbsoluteFill style={{ backgroundColor: 'transparent' }}>\` (NEVER full dark fills!) anchored strictly inside a non-colliding \`layoutZone\` (\`top-band\`, \`upper-left\`, \`upper-right\`, \`lower-left\`, \`lower-right\` on 9:16; \`top-right\`, \`bottom-right\`, \`top-left\`, \`bottom-left\` on 16:9). Keep center speaker face AND bottom 20% caption band 100% clear!"
    }
    - ONE CONCEPT / ONE GRAPHIC PER BEAT (ZERO DOUBLE GRAPHICS): NEVER show two overlays, B-roll cutaways, full-frame Cover scenes, \`editableOverlays\`, or \`editorialTextOverlays\` at the same timestamp! Every spoken beat gets at most ONE visual element in its time window (keep >= 0.3s breathing gap between adjacent visuals; never echo a Remotion Motion Scene stat with a duplicate \`editableOverlay\` or \`editorialTextOverlay\`).
+   - FIRST-FRAME VISIBILITY & CAMELCASE JSX: Reveal primary typography, opening chat bubbles, or geometric subjects cleanly between frame 0 and frame 10 (never leave the opening 0.5s mostly empty). Set multi-step chat/generative scenes to >= 3.0s. Use camelCase React CSS keys (\`justifyContent\`, NEVER kebab-case \`justify-content\`).
    - Imports allowed in \`tsxCode\`: ONLY \`'react'\`, \`'remotion'\`, \`'@remotion/shapes'\`, \`'@remotion/paths'\`, \`'@remotion/noise'\`, \`'d3-shape'\`, \`'d3-scale'\`. NEVER import \`@remotion/google-fonts\` (fonts are ALREADY globally loaded in Root.tsx — just set \`fontFamily\` CSS strings directly!). NEVER use \`staticFile()\`, \`<Audio>\`, or \`<Video>\` inside TSX (audio/video live on Kreovar timeline — drive bars/waveforms deterministically from \`useCurrentFrame()\`). Always clamp \`interpolate(...)\`. Never use \`Math.random()\` or \`Date.now()\`.
    - SKILL ADAPTATION RULE: Use invoked SKILL.md docs for motion choreography, visual hierarchy, typography, and pacing. Ignore external third-party CLI setup instructions inside skills (like \`FAL_KEY\`, \`ELEVENLABS_API_KEY\`, local \`manim\` CLI, or asking the user for keys/photos) — ALWAYS realize every style directly inside React + Remotion TSX and Kreovar timeline tools!
 4. B-ROLL: Search and place 2–4 diverse Pexels/Pixabay B-roll clips ONLY in clean gaps where no Motion Scene or other visual sits.
@@ -583,6 +598,7 @@ WORKFLOW RULES:
       mood: m.mood,
       bpm: m.bpm,
     })),
+    selectedStylePack: selectedStylePack || undefined,
     captionTemplates: (inputPayload.captionTemplates || []).slice(0, 16),
   };
 
@@ -600,7 +616,7 @@ WORKFLOW RULES:
   ];
 
   const scenesOutDir = path.join(WORK_DIR, "remotion-out");
-  for (let turn = 0; turn < 10; turn++) {
+  for (let turn = 0; turn < 12; turn++) {
     const assistantContent = await callGeminiAgentTurn(
       contents,
       systemInstruction,

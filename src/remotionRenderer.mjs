@@ -1,8 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+
+const require = createRequire(import.meta.url);
+let tsMod = null;
+try {
+  tsMod = require("typescript");
+} catch {
+  tsMod = null;
+}
 
 const RUNNER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ENTRY_POINT = path.join(RUNNER_ROOT, "remotion", "index.ts");
@@ -64,6 +73,31 @@ export function validateRemotionTsxSafety(tsxCode) {
     throw new Error(
       "Remotion scene must export default React component (or export const GeneratedScene)."
     );
+  }
+  if (tsMod) {
+    const transpiled = tsMod.transpileModule(code, {
+      fileName: "GeneratedScene.tsx",
+      reportDiagnostics: true,
+      compilerOptions: {
+        jsx: tsMod.JsxEmit.ReactJSX,
+        target: tsMod.ScriptTarget.ES2022,
+        module: tsMod.ModuleKind.ESNext,
+      },
+    });
+    const syntaxErr = (transpiled.diagnostics || []).find(
+      (d) => d.category === tsMod.DiagnosticCategory.Error
+    );
+    if (syntaxErr) {
+      const msg = tsMod.flattenDiagnosticMessageText(syntaxErr.messageText, " ");
+      let loc = "";
+      if (syntaxErr.file && typeof syntaxErr.start === "number") {
+        const pos = syntaxErr.file.getLineAndCharacterOfPosition(syntaxErr.start);
+        loc = ` at line ${pos.line + 1}:${pos.character + 1}`;
+      }
+      throw new Error(
+        `TSX syntax error${loc}: ${msg}. (Check camelCase React style keys like justifyContent instead of justify-content, and balanced JSX tags/braces.)`
+      );
+    }
   }
   return code;
 }
