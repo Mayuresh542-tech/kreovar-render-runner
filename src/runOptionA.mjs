@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   computeKeptIntervalsFromSilences,
   cutAndConcatSpeech,
@@ -151,9 +151,9 @@ function buildCaptionSegmentsFromWords(words, keepIntervals, templateId = "study
   }
   if (bucket.length) chunks.push(bucket);
 
-  return chunks.map((grp) => {
+  const segs = chunks.map((grp) => {
     const startTime = grp[0].start;
-    const endTime = Math.max(startTime + 0.35, grp[grp.length - 1].end);
+    const endTime = Math.max(startTime + 0.3, grp[grp.length - 1].end);
     return {
       text: grp.map((w) => w.word).join(" "),
       startTime,
@@ -166,6 +166,72 @@ function buildCaptionSegmentsFromWords(words, keepIntervals, templateId = "study
       })),
     };
   });
+
+  // Enforce strict chronological non-overlap so two caption lines never stack on screen
+  for (let i = 0; i < segs.length - 1; i++) {
+    const nextStart = segs[i + 1].startTime;
+    if (segs[i].startTime + segs[i].duration > nextStart - 0.02) {
+      const clampedDur = Math.max(0.15, Math.round((nextStart - 0.02 - segs[i].startTime) * 1000) / 1000);
+      segs[i].duration = clampedDur;
+      segs[i].words = segs[i].words.map((w) => ({
+        ...w,
+        start: Math.min(w.start, Math.max(0, clampedDur - 0.05)),
+        end: Math.min(w.end, clampedDur),
+      }));
+    }
+  }
+  return segs;
+}
+
+const ZONE_LAYOUTS = {
+  portrait: [
+    { id: "top-band", x: 0, y: -0.35 },
+    { id: "upper-left", x: -0.2, y: -0.27 },
+    { id: "upper-right", x: 0.2, y: -0.27 },
+    { id: "lower-left", x: -0.2, y: 0.14 },
+    { id: "lower-right", x: 0.2, y: 0.14 },
+  ],
+  landscape: [
+    { id: "top-right", x: 0.27, y: -0.26 },
+    { id: "bottom-right", x: 0.27, y: 0.19 },
+    { id: "top-left", x: -0.27, y: -0.26 },
+    { id: "bottom-left", x: -0.27, y: 0.19 },
+    { id: "top-band", x: 0, y: -0.34 },
+  ],
+};
+
+function windowsOverlap(aStart, aEnd, bStart, bEnd, gap = 0.15) {
+  return aStart < bEnd + gap && bStart < aEnd + gap;
+}
+
+function allocateNonCollidingSlot(occupied, aspectRatio, startTime, duration, preferredZone) {
+  const isLandscape = aspectRatio === "16:9" || aspectRatio === "4:3";
+  const presets = isLandscape ? ZONE_LAYOUTS.landscape : ZONE_LAYOUTS.portrait;
+  const endTime = startTime + duration;
+
+  // Never overlap a floating overlay on top of a full-frame Cover scene or B-roll cutaway
+  const blockedFullFrame = occupied.some(
+    (item) => item.zone === "full-frame" && windowsOverlap(startTime, endTime, item.start, item.end, 0.1)
+  );
+  if (blockedFullFrame) return null;
+
+  const ordered = preferredZone
+    ? [
+        ...presets.filter((z) => z.id === preferredZone),
+        ...presets.filter((z) => z.id !== preferredZone),
+      ]
+    : presets;
+
+  for (const candidate of ordered) {
+    const busy = occupied.some(
+      (item) => item.zone === candidate.id && windowsOverlap(startTime, endTime, item.start, item.end, 0.2)
+    );
+    if (!busy) {
+      occupied.push({ start: startTime, end: endTime, zone: candidate.id });
+      return candidate;
+    }
+  }
+  return null;
 }
 
 const DEFAULT_GEMINI_MODELS = [
@@ -321,12 +387,17 @@ async function runAgentLoop({
           transparentOverlay: {
             type: "BOOLEAN",
             description:
-              "true for floating lower-thirds / kinetic badges / cards over speaker; false for full-screen opaque explainer scenes",
+              "false for full-screen AutoAE explainer Cover scenes (3D tilted cards, charts, workflows, kinetic typography walls); true for floating transparent overlays anchored inside a safe layoutZone",
+          },
+          layoutZone: {
+            type: "STRING",
+            description:
+              "full-frame | top-band | upper-left | upper-right | lower-left | lower-right | top-left | top-right | bottom-left | bottom-right. Always keep transparent overlays cleanly inside their chosen layoutZone.",
           },
           tsxCode: {
             type: "STRING",
             description:
-              "Complete valid TSX module importing React + Remotion (useCurrentFrame, useVideoConfig, interpolate, spring, AbsoluteFill, Sequence) and exporting default React component `GeneratedScene`.",
+              "Complete valid TSX module importing React, Remotion (useCurrentFrame, useVideoConfig, interpolate, spring, AbsoluteFill, Sequence), and optionally @remotion/shapes or @remotion/paths or @remotion/noise; exporting default React component `GeneratedScene`.",
           },
         },
         required: ["sceneId", "startTime", "durationSeconds", "transparentOverlay", "tsxCode"],
@@ -407,10 +478,41 @@ async function runAgentLoop({
                 value: { type: "NUMBER" },
                 prefix: { type: "STRING" },
                 suffix: { type: "STRING" },
+                font: {
+                  type: "STRING",
+                  description:
+                    "Inter | Montserrat | Poppins | Outfit | Anton | Bangers | Bebas Neue | Oswald | Syne | JetBrains Mono | Playfair Display | Instrument Serif | Caveat",
+                },
+                zone: {
+                  type: "STRING",
+                  description:
+                    "top-band | upper-left | upper-right | lower-left | lower-right | top-left | top-right | bottom-left | bottom-right",
+                },
                 x: { type: "NUMBER" },
                 y: { type: "NUMBER" },
               },
               required: ["kind", "text", "startTime", "duration"],
+            },
+          },
+          editorialTextOverlays: {
+            type: "ARRAY",
+            description:
+              "Optional bespoke kinetic typography titles/quotes using contrasting fonts (Playfair Display, Instrument Serif, Anton, Bebas Neue, Syne, JetBrains Mono, Caveat, etc.) on non-colliding zones.",
+            items: {
+              type: "OBJECT",
+              properties: {
+                text: { type: "STRING" },
+                startTime: { type: "NUMBER" },
+                duration: { type: "NUMBER" },
+                font: { type: "STRING" },
+                fontAccent: { type: "STRING" },
+                color: { type: "STRING" },
+                gradientTo: { type: "STRING" },
+                size: { type: "NUMBER" },
+                casing: { type: "STRING", description: "uppercase | none | capitalize" },
+                zone: { type: "STRING" },
+              },
+              required: ["text", "startTime", "duration"],
             },
           },
         },
@@ -420,29 +522,38 @@ async function runAgentLoop({
   ];
 
   const isFromScratch = Boolean(inputPayload.fromScratch);
-  const systemInstruction = `You are Kreovar Option A — an autonomous AI Motion Director running in a real Linux + FFmpeg + Remotion Chromium environment with installed iart-ai/motion-skills modules.
+  const systemInstruction = `You are Kreovar AI Motion Director running in a Linux + FFmpeg + Remotion Chromium studio with all 19 installed iart-ai/motion-skills packs (55 skills).
 
 WORKFLOW RULES:
-1. First call \`invoke_skill\` for the relevant iart-ai skills (e.g. ${
+1. First call \`invoke_skill\` selecting the EXACT matching skills from \`installedSkillsCatalog\` for the user's prompt & video genre (e.g. ${
     isFromScratch
-      ? '["remotion-video", "kinetic-typography", "animated-infographic", "chart-animation", "motion-art-direction", "soundtrack"]'
+      ? '["remotion-video", "kinetic-typography", "animated-infographic", "chart-animation", "motion-art-direction", "soundtrack"] (or ad-creative-video / launch-video / explainer-video / manim / map-animation / isometric-animation / text-message-animation / audiogram / particle-system / shader-glsl / promo-video / wrapped-video depending on prompt!)'
       : '["remotion-video", "talking-head-b-roll", "kinetic-typography", "caption-animation", "beat-sync-editing"]'
   }).
-2. ${
-    isFromScratch
-      ? "FROM-SCRATCH MOTION GRAPHICS PROJECT (NO UPLOADED VIDEO): Author 3 back-to-back full-canvas Remotion scenes via \`render_remotion_scene\` (\`transparentOverlay: false\`, e.g. Hook Scene 0..4s, Metric/Architecture Scene 4..8s, Finale/CTA Scene 8..12s). Use cinematic lighting beams, radial glows, grid coordinates, stacked 3D tilted cards, SVG sparklines/arcs, staggered spring choreography (\`spring\`, clamped \`interpolate\`), bold paired typography, and dramatic scale!"
-      : "Never use cheap uniform boxes for motion graphics! Author rich, spring-driven, staggered React + Remotion scenes via \`render_remotion_scene\` tailored to the ACTUAL words/numbers in the speech transcript:\n   - CRITICAL ALPHA RULE (\`transparentOverlay: true\`): Root \`<AbsoluteFill>\` MUST use \`backgroundColor: 'transparent'\` (NEVER opaque full-screen dark fills!) so the speaker video underneath stays 100% visible.\n   - Build AutoAE-level floating overlays: 3D perspective tilted frosted glass stat cards with rim glow, animated SVG sparklines & radial gauges, kinetic staggered headline callouts, and accented badges placed strictly in top (\`top: 6%\`) or lower-chest (\`bottom: 24%\`) safe bands — keeping center face & bottom captions clear.\n   - Create 2–3 distinct Remotion motion overlays anchored to concrete transcript hooks/numbers, plus 2–4 relevant stock B-roll cutaways (\`search_broll\`), rhythmic zoom punches, SFX on every beat/hit, and ducked music."
-  }
-   - Use ONLY \`react\` and \`remotion\` imports inside \`tsxCode\`. Always clamp \`interpolate(...)\`. Never use \`Math.random()\` or \`Date.now()\`.
-3. Search and select diverse real B-roll via \`search_broll\` matching the prompt/topics when visual footage helps.
-4. Select built-in SFX (from \`builtinSfx\`) synchronized right on scene/B-roll entrances, plus matching background music (from \`builtinMusic\`, volume ~0.16${
-    isFromScratch ? "" : " with `ducking: true`"
-  }).
-5. Always include 2–4 \`editableOverlays\` in \`finalize_edit_plan\` (${
-    isFromScratch
-      ? "e.g. stacked animated title card, live stat counter, progress ring, or kinetic badge cleanly positioned inside the scenes"
-      : "interactive metric counters, badges, or split titles tailored to the speech"
-  }) so users can customize headlines, numbers, and colors directly in the Kreovar Inspector, then call \`finalize_edit_plan\` to arrange every track onto Kreovar's editable timeline.`;
+2. TYPOGRAPHY ARSENAL (16 Google Fonts globally loaded in Chromium):
+   - Display & Kinetic Impact: 'Anton', 'Bebas Neue', 'Bangers', 'Syne', 'Oswald'
+   - Editorial & Luxury Serif (with italic accents!): 'Playfair Display', 'Instrument Serif', 'Cormorant Garamond'
+   - Geometric UI Sans: 'Space Grotesk', 'Plus Jakarta Sans', 'Outfit', 'Montserrat', 'Inter', 'Poppins'
+   - Tech / Code / Counters: 'JetBrains Mono' | Handwritten Marker Notes: 'Caveat'
+   Use bold editorial font pairings (e.g., \`Syne\` uppercase headline + \`Instrument Serif\` italic keyword highlight + \`JetBrains Mono\` tracking label), negative tracking (\`-0.03em\`), stroke/fill optical contrast, gradient-clipped ink, and staggered spring reveals!
+3. AUTOAE-LEVEL MOTION GRAPHICS & ALIGNMENT:
+   ${
+     isFromScratch
+       ? "- FROM-SCRATCH SHOWCASE: Author 3 back-to-back FULL-SCREEN AutoAE scenes (\`transparentOverlay: false\`, \`layoutZone: 'full-frame'\`, covering 0..4s, 4..8s, 8..12s). Use 3D perspective tilted glass decks (\`perspective(1200px) rotateX(...) rotateY(...)\`), animated SVG path draw-on curves & gauges (\`@remotion/shapes\`, \`@remotion/paths\`), volumetric light beams, dot-matrix coordinate grids, staggered typography cascades, and multi-node charts."
+       : "- TALKING-HEAD HYBRID CINEMA (Follow Rule B + Rule C from talking-head-b-roll):\n     a) Author AT LEAST 1 FULL-SCREEN AutoAE Explainer \"Cover\" Scene (\`transparentOverlay: false\`, \`layoutZone: 'full-frame'\`, 2.5–4.0s) synced cleanly to a core numeric claim, comparison, timeline, or system concept while the speaker's audio & captions keep playing smoothly!\n     b) Author 1–2 AutoAE Floating Transparent Overlays (\`transparentOverlay: true\`) with root \`<AbsoluteFill style={{ backgroundColor: 'transparent' }}>\` (NEVER full dark fills!) anchored strictly inside a non-colliding \`layoutZone\` (\`top-band\`, \`upper-left\`, \`upper-right\`, \`lower-left\`, \`lower-right\` on 9:16; \`top-right\`, \`bottom-right\`, \`top-left\`, \`bottom-left\` on 16:9). Keep center speaker face AND bottom 20% caption band 100% clear!"
+   }
+   - ZERO OVERLAP DISCIPLINE: Never put two overlays, B-roll cutaways, and full-frame Cover scenes on top of each other at the same timestamp! Space them cleanly along the timeline or across non-overlapping layoutZones.
+   - Imports allowed in \`tsxCode\`: ONLY \`'react'\`, \`'remotion'\`, \`'@remotion/shapes'\`, \`'@remotion/paths'\`, \`'@remotion/noise'\`, \`'d3-shape'\`, \`'d3-scale'\`. NEVER import \`@remotion/google-fonts\` (fonts are ALREADY globally loaded in Root.tsx — just set \`fontFamily\` CSS strings directly!). NEVER use \`staticFile()\`, \`<Audio>\`, or \`<Video>\` inside TSX (audio/video live on Kreovar timeline — drive bars/waveforms deterministically from \`useCurrentFrame()\`). Always clamp \`interpolate(...)\`. Never use \`Math.random()\` or \`Date.now()\`.
+   - SKILL ADAPTATION RULE: Use invoked SKILL.md docs for motion choreography, visual hierarchy, typography, and pacing. Ignore external third-party CLI setup instructions inside skills (like \`FAL_KEY\`, \`ELEVENLABS_API_KEY\`, local \`manim\` CLI, or asking the user for keys/photos) — ALWAYS realize every style directly inside React + Remotion TSX and Kreovar timeline tools!
+4. B-ROLL: Search and place 2–4 diverse Pexels/Pixabay B-roll clips ONLY in clean gaps where no full-frame Cover scene or floating overlay is sitting.
+5. SFX + BACKGROUND MUSIC (REQUIRED UNLESS PROMPT SAYS NO MUSIC):
+   - Place crisp built-in SFX hits right on motion scene & B-roll transitions.
+   - ALWAYS pick a fitting \`musicPlacement\` track from \`builtinMusic\`: ${
+     isFromScratch
+       ? "use \`volume: 0.72\`, \`ducking: false\`"
+       : "use \`volume: 0.48\` with \`ducking: true\` so music stays warm and audible under voice and swells smoothly in pauses"
+   }.
+6. Optionally add 1–3 non-colliding \`editableOverlays\` or \`editorialTextOverlays\` placed in clean unoccupied timestamps/zones for Creator Inspector editing, then call \`finalize_edit_plan\`.`;
 
   const initialPayload = {
     userPrompt: prompt,
@@ -545,7 +656,8 @@ WORKFLOW RULES:
           .slice(0, 40);
         const startTime = Math.max(0, Number(args.startTime || 0));
         const durationSeconds = Math.max(1.5, Math.min(8, Number(args.durationSeconds || 3.2)));
-        const transparentOverlay = args.transparentOverlay !== false;
+          const transparentOverlay = args.transparentOverlay !== false;
+          const layoutZone = String(args.layoutZone || (transparentOverlay ? "top-band" : "full-frame"));
         await updateProgress({
           currentStage: "render",
           progress: Math.min(72, 48 + renderedScenes.length * 8),
@@ -568,6 +680,7 @@ WORKFLOW RULES:
             startTime,
             duration: rendered.duration,
             transparentOverlay,
+            layoutZone: transparentOverlay ? layoutZone : "full-frame",
             ...rendered,
           });
           responsePayload = {
@@ -799,10 +912,28 @@ async function main() {
       ? Math.max(videoMeta.duration, maxRemotionEnd)
       : videoMeta.duration;
 
-    // Upload Remotion scenes
+    // Track occupied spatial-temporal slots so visuals NEVER stack on top of each other
+    const occupiedRegions = [];
+
+    // Upload Remotion scenes (respecting full-frame Cover vs transparent Overlay non-collision)
     for (const scene of agentOutcome.renderedScenes) {
       if (!fs.existsSync(scene.outputPath)) continue;
-      const useMainTrack = fromScratch && scene.transparentOverlay === false;
+      const isOpaqueCover = scene.transparentOverlay === false;
+      const useMainTrack = fromScratch && isOpaqueCover;
+      const boundedStart = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), scene.startTime));
+      const boundedDur = Math.min(scene.duration, Math.max(0.8, totalTimelineDuration - boundedStart));
+      const zone = isOpaqueCover ? "full-frame" : scene.layoutZone || "top-band";
+
+      // Avoid placing two opaque Cover scenes at the exact same timestamp
+      if (
+        isOpaqueCover &&
+        occupiedRegions.some(
+          (r) => r.zone === "full-frame" && windowsOverlap(boundedStart, boundedStart + boundedDur, r.start, r.end, 0.05)
+        )
+      ) {
+        continue;
+      }
+
       const up = await uploadLocalAssetToKreovar({
         jobToken,
         filePath: scene.outputPath,
@@ -814,8 +945,11 @@ async function main() {
         height: scene.height,
       });
       uploadedAssets.push(up);
-      const boundedStart = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), scene.startTime));
-      const boundedDur = Math.min(scene.duration, Math.max(0.8, totalTimelineDuration - boundedStart));
+      occupiedRegions.push({
+        start: Math.round(boundedStart * 1000) / 1000,
+        end: Math.round((boundedStart + boundedDur) * 1000) / 1000,
+        zone,
+      });
       renderedAssetPlacements.push({
         assetId: up.assetId,
         trackKind: useMainTrack ? "video" : "overlay",
@@ -829,23 +963,30 @@ async function main() {
       });
     }
 
-    // Download & upload selected stock B-roll clips
+    // Download & upload selected stock B-roll clips (skipping windows occupied by full-frame Cover scenes)
     const brollList = Array.isArray(agentOutcome.finalPlan.brollPlacements)
       ? agentOutcome.finalPlan.brollPlacements.slice(0, 4)
       : [];
     for (let i = 0; i < brollList.length; i++) {
       const b = brollList[i];
       if (!b?.url) continue;
+      const startT = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(b.startTime || 0)));
+      const estDurT = Math.min(
+        Math.max(1.2, Math.min(5, Number(b.duration || 2.5))),
+        Math.max(0.8, totalTimelineDuration - startT)
+      );
+      if (
+        occupiedRegions.some(
+          (r) => r.zone === "full-frame" && windowsOverlap(startT, startT + estDurT, r.start, r.end, 0.15)
+        )
+      ) {
+        continue;
+      }
       const bPath = path.join(WORK_DIR, `broll-${i}.mp4`);
       try {
         await downloadToFile(String(b.url), bPath);
         const meta = await probeVideo(bPath);
-        const startT = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(b.startTime || 0)));
-        const durT = Math.min(
-          meta.duration,
-          Math.max(1.2, Math.min(5, Number(b.duration || 2.5))),
-          Math.max(0.8, totalTimelineDuration - startT)
-        );
+        const durT = Math.min(meta.duration, estDurT);
         const up = await uploadLocalAssetToKreovar({
           jobToken,
           filePath: bPath,
@@ -857,6 +998,11 @@ async function main() {
           height: meta.height,
         });
         uploadedAssets.push(up);
+        occupiedRegions.push({
+          start: Math.round(startT * 1000) / 1000,
+          end: Math.round((startT + durT) * 1000) / 1000,
+          zone: "full-frame",
+        });
         renderedAssetPlacements.push({
           assetId: up.assetId,
           trackKind: "overlay",
@@ -875,7 +1021,7 @@ async function main() {
     const captionSegments = buildCaptionSegmentsFromWords(
       transcript.words,
       effectiveKeep,
-      agentOutcome.finalPlan.captionTemplateId || "study-clean-motion"
+      agentOutcome.finalPlan.captionTemplateId || "viral-hinglish-pop"
     );
 
     // Map SFX & Music placements cleanly against Kreovar builtIn catalogs
@@ -894,50 +1040,110 @@ async function main() {
         url: match.absoluteUrl || match.url,
         startTime: Math.round(st * 1000) / 1000,
         duration: match.duration,
-        volume: Math.max(0.08, Math.min(0.28, Number(sfx.volume || 0.16))),
+        volume: Math.max(0.18, Math.min(0.45, Number(sfx.volume || 0.28))),
       });
     }
 
-    if (agentOutcome.finalPlan.musicPlacement?.musicId) {
-      const mMatch = musicCatalog.find(
-        (m) => m.id === agentOutcome.finalPlan.musicPlacement.musicId
-      );
+    const userDisabledMusic = /\bno\s+(?:bg\s*)?music\b|\bwithout\s+music\b|\bmute\s+music\b/i.test(prompt);
+    if (!userDisabledMusic && musicCatalog.length > 0) {
+      const requestedId = String(agentOutcome.finalPlan.musicPlacement?.musicId || "").toLowerCase();
+      const mMatch =
+        musicCatalog.find((m) => m.id.toLowerCase() === requestedId) ||
+        musicCatalog.find((m) => m.name.toLowerCase() === requestedId) ||
+        musicCatalog.find((m) => m.id === "upbeat-electronic") ||
+        musicCatalog[0];
       if (mMatch) {
+        const isDucked = !fromScratch && agentOutcome.finalPlan.musicPlacement?.ducking !== false;
+        const requestedVol = Number(agentOutcome.finalPlan.musicPlacement?.volume);
+        const safeVol = isDucked
+          ? Number.isFinite(requestedVol)
+            ? Math.max(0.38, Math.min(0.62, requestedVol < 0.28 ? requestedVol * 2.5 : requestedVol))
+            : 0.48
+          : Number.isFinite(requestedVol)
+          ? Math.max(0.55, Math.min(0.8, requestedVol < 0.35 ? requestedVol * 2.5 : requestedVol))
+          : 0.68;
         builtinAudioPlacements.push({
           type: "music",
           id: mMatch.id,
           name: mMatch.name,
           url: mMatch.absoluteUrl || mMatch.url,
           startTime: 0,
-          duration: Math.min(totalTimelineDuration, mMatch.duration),
-          volume: Math.max(0.08, Math.min(0.24, Number(agentOutcome.finalPlan.musicPlacement.volume || 0.14))),
-          fadeIn: 0.8,
-          fadeOut: Math.min(1.8, totalTimelineDuration * 0.2),
-          ducking: agentOutcome.finalPlan.musicPlacement.ducking !== false,
+          duration: Math.round(totalTimelineDuration * 1000) / 1000,
+          sourceDuration: mMatch.duration,
+          volume: safeVol,
+          fadeIn: 0.6,
+          fadeOut: Math.min(1.6, totalTimelineDuration * 0.2),
+          ducking: isDucked,
         });
       }
     }
 
     completedStages.add("arrange");
 
-    const editableDecisions = Array.isArray(agentOutcome.finalPlan.editableOverlays)
-      ? agentOutcome.finalPlan.editableOverlays.slice(0, 6).map((ov) => ({
-          op: "addGraphic",
-          kind: ov.kind || "kinetic-badge",
-          text: String(ov.text || "KEY METRIC").slice(0, 45),
-          ...(ov.subtitle ? { subtitle: String(ov.subtitle).slice(0, 80) } : {}),
-          startTime: Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(ov.startTime || 0))),
-          duration: Math.max(1.0, Math.min(8, Number(ov.duration || 2.8))),
-          accent: /^#[0-9a-f]{6}$/i.test(String(ov.accent || "")) ? String(ov.accent) : "#38bdf8",
-          theme: "dark-slate",
-          motion: "pop",
-          ...(typeof ov.value === "number" ? { value: ov.value } : {}),
-          ...(ov.prefix ? { prefix: String(ov.prefix).slice(0, 8) } : {}),
-          ...(ov.suffix ? { suffix: String(ov.suffix).slice(0, 8) } : {}),
-          ...(typeof ov.x === "number" ? { x: Math.max(-0.26, Math.min(0.26, ov.x)) } : {}),
-          ...(typeof ov.y === "number" ? { y: Math.max(-0.36, Math.min(0.36, ov.y)) } : {}),
-        }))
-      : [];
+    const editableDecisions = [];
+    for (const ov of (Array.isArray(agentOutcome.finalPlan.editableOverlays) ? agentOutcome.finalPlan.editableOverlays : []).slice(0, 6)) {
+      const startTime = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(ov.startTime || 0)));
+      const duration = Math.min(Math.max(1.0, Math.min(6, Number(ov.duration || 2.8))), Math.max(0.8, totalTimelineDuration - startTime));
+      const slot = allocateNonCollidingSlot(occupiedRegions, aspectRatio, startTime, duration, ov.zone);
+      if (!slot) continue;
+      editableDecisions.push({
+        op: "addGraphic",
+        kind: ov.kind || "kinetic-badge",
+        text: String(ov.text || "KEY METRIC").slice(0, 45),
+        ...(ov.subtitle ? { subtitle: String(ov.subtitle).slice(0, 80) } : {}),
+        startTime,
+        duration,
+        accent: /^#[0-9a-f]{6}$/i.test(String(ov.accent || "")) ? String(ov.accent) : "#38bdf8",
+        theme: "dark-slate",
+        motion: "pop",
+        ...(typeof ov.value === "number" ? { value: ov.value } : {}),
+        ...(ov.prefix ? { prefix: String(ov.prefix).slice(0, 8) } : {}),
+        ...(ov.suffix ? { suffix: String(ov.suffix).slice(0, 8) } : {}),
+        x: slot.x,
+        y: slot.y,
+      });
+    }
+
+    for (const et of (Array.isArray(agentOutcome.finalPlan.editorialTextOverlays) ? agentOutcome.finalPlan.editorialTextOverlays : []).slice(0, 4)) {
+      const startTime = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(et.startTime || 0)));
+      const duration = Math.min(Math.max(1.0, Math.min(5, Number(et.duration || 2.5))), Math.max(0.8, totalTimelineDuration - startTime));
+      const slot = allocateNonCollidingSlot(occupiedRegions, aspectRatio, startTime, duration, et.zone);
+      if (!slot) continue;
+      const fontName = String(et.font || "Syne").slice(0, 60);
+      const colorHex = /^#[0-9a-f]{6}$/i.test(String(et.color || "")) ? String(et.color) : "#FFFFFF";
+      const accentFontOk = ["Caveat", "Dancing Script", "Playfair Display", "Poppins"].includes(
+        String(et.fontAccent || "")
+      );
+      editableDecisions.push({
+        op: "addText",
+        text: String(et.text || "").slice(0, 60),
+        startTime,
+        style: {
+          font: fontName,
+          ...(accentFontOk ? { fontAccent: { font: String(et.fontAccent), weight: 700 } } : {}),
+          color: colorHex,
+          ...(et.gradientTo && /^#[0-9a-f]{6}$/i.test(String(et.gradientTo))
+            ? {
+                gradient: {
+                  angle: 135,
+                  stops: [
+                    { offset: 0, color: colorHex },
+                    { offset: 1, color: String(et.gradientTo) },
+                  ],
+                },
+              }
+            : {}),
+          size: Math.max(24, Math.min(110, Number(et.size || 52))),
+          weight: 800,
+          casing: ["uppercase", "none", "capitalize"].includes(String(et.casing)) ? String(et.casing) : "uppercase",
+          align: slot.x < -0.08 ? "left" : slot.x > 0.08 ? "right" : "center",
+          shadow: 12,
+          stroke: "#090d16",
+          strokeWidth: 4,
+          maxWidth: 0.72,
+        },
+      });
+    }
 
     const resultTimeline = {
       summary: String(agentOutcome.finalPlan.summary || "Edited cleanly via Cloud Studio."),
@@ -987,7 +1193,21 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+export {
+  allocateNonCollidingSlot,
+  buildCaptionSegmentsFromWords,
+  callGeminiAgentTurn,
+  windowsOverlap,
+  ZONE_LAYOUTS,
+};
+
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isEntrypoint) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

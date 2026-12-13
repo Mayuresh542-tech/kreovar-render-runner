@@ -19,10 +19,41 @@ const FORBIDDEN_PATTERNS = [
   /\bfs\b\.\w+Sync/,
 ];
 
+const ALLOWED_IMPORTS = new Set([
+  "react",
+  "react/jsx-runtime",
+  "remotion",
+  "@remotion/shapes",
+  "@remotion/paths",
+  "@remotion/noise",
+  "d3-shape",
+  "d3-scale",
+]);
+
 export function validateRemotionTsxSafety(tsxCode) {
   const code = String(tsxCode || "");
   if (!code.trim() || code.length > 40_000) {
     throw new Error("TSX code must be between 1 and 40,000 characters.");
+  }
+  if (/@remotion\/google-fonts/.test(code)) {
+    throw new Error(
+      "Do not import '@remotion/google-fonts'. All 16 studio Google Fonts are already preloaded globally in Root.tsx — simply use fontFamily CSS strings directly (e.g. fontFamily: \"'Syne', sans-serif\")."
+    );
+  }
+  if (/\bstaticFile\s*\(|<Audio\b|<Video\b|<OffthreadVideo\b/.test(code)) {
+    throw new Error(
+      "Do not reference staticFile(), <Audio>, or <Video> inside GeneratedScene TSX. Audio and base video are mixed separately on the Kreovar timeline; compute purely visual bars/shapes deterministically from useCurrentFrame()."
+    );
+  }
+  const importRegex = /(?:import|from)\s+['"]([^'"]+)['"]/g;
+  let match;
+  while ((match = importRegex.exec(code)) !== null) {
+    const spec = match[1];
+    if (!ALLOWED_IMPORTS.has(spec)) {
+      throw new Error(
+        `Unsupported module '${spec}'. Allowed imports ONLY: react, remotion, @remotion/shapes, @remotion/paths, @remotion/noise, d3-shape, d3-scale.`
+      );
+    }
   }
   for (const pat of FORBIDDEN_PATTERNS) {
     if (pat.test(code)) {
