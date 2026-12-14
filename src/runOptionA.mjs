@@ -566,7 +566,15 @@ WORKFLOW RULES:
    - SKILL ADAPTATION RULE: Use invoked SKILL.md docs for motion choreography, visual hierarchy, typography, and pacing. Ignore external third-party CLI setup instructions inside skills (like \`FAL_KEY\`, \`ELEVENLABS_API_KEY\`, local \`manim\` CLI, or asking the user for keys/photos) — ALWAYS realize every style directly inside React + Remotion TSX and Kreovar timeline tools!
 4. B-ROLL: Search and place 2–4 diverse Pexels/Pixabay B-roll clips ONLY in clean gaps where no Motion Scene or other visual sits.
 5. SFX + BACKGROUND MUSIC (REQUIRED UNLESS PROMPT SAYS NO MUSIC):
-   - Place crisp built-in SFX hits right on motion scene & B-roll transitions.
+   - Match SFX IDs directly from \`builtinSfx\` to the EXACT spoken meaning and visual cue (NEVER just spam \`soft-whoosh\` everywhere!):
+     * Money / dollars / million / revenue / payment ("$1.5 million", "$100,000", profit, cost) -> \`cash-register\` (Cha-Ching!), \`money-received\` (Payment Ping), \`coin-collect\`, or \`cash-count\`
+     * Shocking stats / bold hooks / viral punchlines -> \`vine-boom\` or \`bass-punch\`
+     * Freeze frames / photos / snapshots -> \`camera-shutter\`; Plot twist / joke pause -> \`record-scratch\`
+     * Code / prompts / terminal visuals -> \`keyboard-typing\` or \`mouse-click\`
+     * Chat bubbles / floating cards / stickers -> \`bubble-pop\` or \`digital-pop\`
+     * Fast transitions / B-roll swaps -> \`whip-pan\`, \`fast-swish\`, \`page-flip\`, or \`reverse-cymbal\`
+     * Mistakes / myths -> \`wrong-buzzer\`; Milestones / wins -> \`level-up\`, \`bell-ding\`, or \`success-chime\`
+   - Place 4–10 well-spaced SFX cues synced cleanly to exact spoken words and motion/B-roll entrances.
    - ALWAYS pick a fitting \`musicPlacement\` track from \`builtinMusic\`: ${
      isFromScratch
        ? "use \`volume: 0.72\`, \`ducking: false\`"
@@ -589,6 +597,8 @@ WORKFLOW RULES:
     builtinSfx: (inputPayload.builtinSfx || []).map((s) => ({
       id: s.id,
       name: s.name,
+      category: s.category,
+      tags: s.tags,
       duration: s.duration,
     })),
     builtinMusic: (inputPayload.builtinMusic || []).map((m) => ({
@@ -1044,7 +1054,7 @@ async function main() {
     const musicCatalog = inputPayload.builtinMusic || [];
     const builtinAudioPlacements = [];
 
-    for (const sfx of (agentOutcome.finalPlan.sfxPlacements || []).slice(0, 8)) {
+    for (const sfx of (agentOutcome.finalPlan.sfxPlacements || []).slice(0, 12)) {
       const match = sfxCatalog.find((s) => s.id === sfx.soundId);
       if (!match) continue;
       const st = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.1), Number(sfx.startTime || 0)));
