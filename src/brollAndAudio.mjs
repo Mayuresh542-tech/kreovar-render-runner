@@ -69,3 +69,42 @@ export async function searchStockBroll({
 
   return candidates.slice(0, count);
 }
+
+export async function searchStockStickers({
+  query,
+  count = 6,
+  pixabayApiKey,
+}) {
+  if (!pixabayApiKey) return [];
+  const results = [];
+  for (const imageType of ["vector", "illustration"]) {
+    if (results.length >= count) break;
+    try {
+      const url = new URL("https://pixabay.com/api/");
+      url.searchParams.set("key", pixabayApiKey);
+      url.searchParams.set("q", query);
+      url.searchParams.set("image_type", imageType);
+      url.searchParams.set("colors", "transparent");
+      url.searchParams.set("safesearch", "true");
+      url.searchParams.set("per_page", String(Math.max(4, count)));
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      for (const h of data.hits || []) {
+        const imageUrl = h.webformatURL || h.largeImageURL || h.previewURL;
+        if (!imageUrl) continue;
+        const id = `pixabay-stk-${h.id}`;
+        if (results.some((r) => r.id === id)) continue;
+        results.push({
+          provider: "pixabay",
+          id,
+          title: String(h.tags || query).slice(0, 100),
+          width: Number(h.webformatWidth || h.imageWidth || 512),
+          height: Number(h.webformatHeight || h.imageHeight || 512),
+          url: String(imageUrl),
+        });
+      }
+    } catch {}
+  }
+  return results.slice(0, count);
+}

@@ -11,7 +11,7 @@ import {
   sha256File,
   transcribeAudioGroq,
 } from "./ffmpegTools.mjs";
-import { searchStockBroll } from "./brollAndAudio.mjs";
+import { searchStockBroll, searchStockStickers } from "./brollAndAudio.mjs";
 import { compileAndRenderRemotionScene } from "./remotionRenderer.mjs";
 import { invokeIartSkill, listInstalledIartSkills } from "./skillsTool.mjs";
 
@@ -335,6 +335,7 @@ async function runAgentLoop({
   const invokedSkills = new Set();
   const renderedScenes = [];
   const downloadedBroll = new Map();
+  const searchedStickers = new Map();
   let finalPlan = null;
 
   const functionDeclarations = [
@@ -370,6 +371,18 @@ async function runAgentLoop({
             type: "STRING",
             description: "portrait or landscape",
           },
+        },
+        required: ["query"],
+      },
+    },
+    {
+      name: "search_stickers",
+      description:
+        "Search Pixabay transparent vector/illustration cutouts for crisp small floating creator stickers (e.g., 'money cash', 'rocket', 'trophy', 'growth arrow').",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          query: { type: "STRING", description: "Short concrete object phrase (1-3 words)" },
         },
         required: ["query"],
       },
@@ -449,6 +462,31 @@ async function runAgentLoop({
               ducking: { type: "BOOLEAN" },
             },
             required: ["musicId"],
+          },
+          stickerPlacements: {
+            type: "ARRAY",
+            description:
+              "Compact transparent PNG stickers placed in non-colliding corners outside full-frame B-roll or full-screen Cover scenes.",
+            items: {
+              type: "OBJECT",
+              properties: {
+                stickerId: { type: "STRING", description: "ID from builtinStickers catalog" },
+                imageUrl: { type: "STRING", description: "Optional Pixabay transparent PNG URL from search_stickers" },
+                name: { type: "STRING" },
+                startTime: { type: "NUMBER" },
+                duration: { type: "NUMBER" },
+                zone: {
+                  type: "STRING",
+                  description: "upper-right, upper-left, lower-right, lower-left, top-right, bottom-right",
+                },
+                scale: { type: "NUMBER", description: "Compact overlay scale 0.24..0.44 (default 0.34)" },
+                animation: {
+                  type: "STRING",
+                  description: "pop, bounce, slide-up, slide-down, zoom-in, fade",
+                },
+              },
+              required: ["startTime"],
+            },
           },
           zoomCues: {
             type: "ARRAY",
@@ -580,7 +618,10 @@ WORKFLOW RULES:
        ? "use \`volume: 0.72\`, \`ducking: false\`"
        : "use \`volume: 0.48\` with \`ducking: true\` so music stays warm and audible under voice and swells smoothly in pauses"
    }.
-6. Optionally add 1–2 \`editableOverlays\` or \`editorialTextOverlays\` ONLY for beats that do NOT already have a Motion Scene or B-roll clip, then call \`finalize_edit_plan\`.`;
+6. TRANSPARENT MICRO-STICKERS & LIGHTWEIGHT OVERLAYS:
+   - Pair key spoken nouns & numbers (e.g., "$1.5 million" / money / goals / growth / coding / viral reactions) with 1–3 compact transparent PNG stickers in \`stickerPlacements\` (\`scale: 0.34\`, \`duration: 2.0–2.8s\`) from \`builtinStickers\` (\`cash-stack\`, \`flying-money\`, \`dollar-coin\`, \`money-bag\`, \`rocket-launch\`, \`fire-flame\`, \`trophy-gold\`, \`hundred-badge\`, \`stonks-up\`, etc.) OR \`search_stickers\` (Pixabay transparent cutouts).
+   - Sync each sticker entrance cleanly with a matching SFX (\`cash-register\`, \`money-received\`, \`bubble-pop\`) and NEVER place a sticker over a \`full-frame\` Cover or B-roll cutaway!
+   - Optionally add 1–2 \`editableOverlays\` or \`editorialTextOverlays\` ONLY for beats that do NOT already have a Motion Scene, sticker, or B-roll clip, then call \`finalize_edit_plan\`.`;
 
   const initialPayload = {
     userPrompt: prompt,
@@ -607,6 +648,12 @@ WORKFLOW RULES:
       genre: m.genre,
       mood: m.mood,
       bpm: m.bpm,
+    })),
+    builtinStickers: (inputPayload.builtinStickers || []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      category: s.category,
+      tags: s.tags,
     })),
     selectedStylePack: selectedStylePack || undefined,
     captionTemplates: (inputPayload.captionTemplates || []).slice(0, 16),
@@ -678,6 +725,16 @@ WORKFLOW RULES:
         });
         for (const c of candidates) {
           downloadedBroll.set(c.url, c);
+        }
+        responsePayload = { candidates };
+      } else if (name === "search_stickers") {
+        const candidates = await searchStockStickers({
+          query: String(args.query || "money"),
+          count: 6,
+          pixabayApiKey: PIXABAY_API_KEY,
+        });
+        for (const c of candidates) {
+          searchedStickers.set(c.url, c);
         }
         responsePayload = { candidates };
       } else if (name === "render_remotion_scene") {
@@ -756,6 +813,7 @@ WORKFLOW RULES:
       brollPlacements: [],
       sfxPlacements: [],
       musicPlacement: null,
+      stickerPlacements: [],
       zoomCues: [],
     },
   };
@@ -1042,6 +1100,121 @@ async function main() {
       } catch {}
     }
 
+    // Place compact transparent PNG stickers (built-in pack or Pixabay cutouts) in non-colliding corner slots
+    const stickerCatalog = inputPayload.builtinStickers || [];
+    const builtinStickerPlacements = [];
+    const allowedStickerAnimations = new Set([
+      "none",
+      "fade",
+      "pop",
+      "slide-up",
+      "slide-down",
+      "slide-left",
+      "slide-right",
+      "zoom-in",
+      "zoom-out",
+      "bounce",
+      "spin-zoom",
+    ]);
+    const stickerList = Array.isArray(agentOutcome.finalPlan.stickerPlacements)
+      ? agentOutcome.finalPlan.stickerPlacements.slice(0, 5)
+      : [];
+    for (let i = 0; i < stickerList.length; i++) {
+      const stk = stickerList[i];
+      if (!stk) continue;
+      const startTime = Math.max(0, Math.min(Math.max(0, totalTimelineDuration - 0.8), Number(stk.startTime || 0)));
+      const duration = Math.min(
+        Math.max(1.0, Math.min(4.5, Number(stk.duration || 2.3))),
+        Math.max(0.8, totalTimelineDuration - startTime)
+      );
+      const preferredZone =
+        stk.zone || (aspectRatio === "16:9" || aspectRatio === "4:3" ? "top-right" : "upper-right");
+      const slot = allocateNonCollidingSlot(occupiedRegions, aspectRatio, startTime, duration, preferredZone, false);
+      if (!slot) continue;
+
+      const safeScale = Math.max(0.24, Math.min(0.44, Number(stk.scale || 0.34)));
+      const anim = allowedStickerAnimations.has(String(stk.animation || ""))
+        ? String(stk.animation)
+        : "pop";
+      const reqId = String(stk.stickerId || "").trim().toLowerCase();
+      const builtinMatch = reqId
+        ? stickerCatalog.find((s) => s.id.toLowerCase() === reqId || s.name.toLowerCase() === reqId)
+        : null;
+
+      if (builtinMatch) {
+        builtinStickerPlacements.push({
+          id: builtinMatch.id,
+          name: builtinMatch.name,
+          url: builtinMatch.absoluteUrl || builtinMatch.url,
+          startTime: Math.round(startTime * 1000) / 1000,
+          duration: Math.round(duration * 1000) / 1000,
+          width: builtinMatch.width || 256,
+          height: builtinMatch.height || 256,
+          x: slot.x,
+          y: slot.y,
+          scale: safeScale,
+          animation: anim,
+        });
+        continue;
+      }
+
+      const rawUrl = String(stk.imageUrl || "").trim();
+      if (!/^https:\/\/(?:cdn\.)?pixabay\.com\//i.test(rawUrl)) continue;
+      try {
+        const res = await fetch(rawUrl, { signal: AbortSignal.timeout(20_000) });
+        if (!res.ok) continue;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length < 64 || buf.length > 10 * 1024 * 1024) continue;
+        const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+        const isJpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+        const isWebp = buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+        if (!isPng && !isJpg && !isWebp) continue;
+        const mime = isPng ? "image/png" : isWebp ? "image/webp" : "image/jpeg";
+        const ext = isPng ? "png" : isWebp ? "webp" : "jpg";
+        const sPath = path.join(WORK_DIR, `sticker-${i}.${ext}`);
+        fs.writeFileSync(sPath, buf);
+        const safeTitle = String(stk.name || "Sticker Cutout").replace(/[^a-zA-Z0-9 _-]/g, "").trim() || `Sticker #${i + 1}`;
+        const up = await uploadLocalAssetToKreovar({
+          jobToken,
+          filePath: sPath,
+          name: `${safeTitle.slice(0, 40)}.${ext}`,
+          mime,
+          role: "broll_assets",
+          duration: 3.0,
+          width: 512,
+          height: 512,
+        });
+        uploadedAssets.push(up);
+        renderedAssetPlacements.push({
+          assetId: up.assetId,
+          trackKind: "overlay",
+          startTime: Math.round(startTime * 1000) / 1000,
+          duration: Math.round(duration * 1000) / 1000,
+          sourceStart: 0,
+          sourceEnd: Math.round(duration * 1000) / 1000,
+          volume: 0,
+          audioRole: "background",
+          label: `Sticker: ${safeTitle}`,
+          transform: {
+            x: slot.x,
+            y: slot.y,
+            scale: safeScale,
+            rotation: 0,
+            opacity: 1,
+          },
+          mediaAnimation: {
+            entrance: anim,
+            loop: "float",
+            exit: "fade",
+            entranceDuration: 0.35,
+            loopDuration: 2.2,
+            exitDuration: 0.3,
+            easing: "ease-out",
+          },
+        });
+      } catch {}
+    }
+
     // Map captions onto post-cut clock
     const captionSegments = buildCaptionSegmentsFromWords(
       transcript.words,
@@ -1181,6 +1354,7 @@ async function main() {
         ? agentOutcome.finalPlan.zoomCues.slice(0, 12)
         : [],
       renderedAssetPlacements,
+      builtinStickerPlacements,
       builtinAudioPlacements,
       captions: captionSegments,
       invokedSkills: agentOutcome.invokedSkills,
